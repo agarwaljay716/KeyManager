@@ -3,9 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KeyManager — Secure Offline Password Vault</title>
+    <meta name="theme-color" content="#07080a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f2f4f6" media="(prefers-color-scheme: light)" />
+    <meta
+      name="description"
+      content="KeyManager — a premium, 100% offline encrypted password vault for Windows. Argon2id + AES-256-GCM."
+    />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <title>KeyManager — Digital Vault</title>
+    <style>
+      /* Prevent a white flash before the React app and theme tokens load. */
+      html {
+        background: #07080a;
+      }
+      html.light {
+        background: #f2f4f6;
+      }
+    </style>
   </head>
-  <body class="antialiased selection:bg-blue-500/30 selection:text-blue-200">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

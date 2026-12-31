@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+﻿import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Info, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, formatError } from "../api";
+import { strengthColor } from "../lib/presentation";
 import type { GeneratedPasswordResult, PasswordGeneratorOptions } from "../types";
 
 interface PasswordGeneratorViewProps {
@@ -87,41 +88,31 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
 
   const toggleOption = (key: keyof Omit<PasswordGeneratorOptions, "length">) => {
     const next = { ...options, [key]: !options[key] };
-    if (
-      !next.uppercase &&
-      !next.lowercase &&
-      !next.numbers &&
-      !next.symbols
-    ) {
+    if (!next.uppercase && !next.lowercase && !next.numbers && !next.symbols) {
       onToast("error", "At least one character set must remain enabled.");
       return;
     }
     setOptions(next);
   };
 
-  const strengthColors = [
-    "bg-slate-500",
-    "bg-red-500",
-    "bg-amber-500",
-    "bg-blue-500",
-    "bg-emerald-500",
-  ];
+  const progress = ((options.length - 8) / (64 - 8)) * 100;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight">Password Generator</h2>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        <p className="km-eyebrow mb-2">Tools</p>
+        <h2 className="km-page-title">Password Generator</h2>
+        <p className="mt-1.5 text-sm text-secondary">
           Cryptographically secure generation powered by Rust{" "}
-          <code className="rounded px-1 text-xs">OsRng</code> with unbiased
-          rejection sampling.
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-primary">OsRng</code> with
+          unbiased rejection sampling.
         </p>
       </div>
 
-      <div className="km-surface rounded-2xl p-6 shadow-sm">
-        <div className="km-elevated flex flex-col gap-4 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="km-card p-6">
+        <div className="flex flex-col gap-4 rounded-xl border border-line bg-elevated/50 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div
-            className="min-w-0 flex-1 font-mono text-lg tracking-wide break-all select-all"
+            className="min-w-0 flex-1 font-mono text-lg tracking-wide break-all select-all text-primary"
             aria-live="polite"
             aria-label="Generated password"
           >
@@ -133,47 +124,41 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
               onClick={() => regenerate(options)}
               disabled={generating}
               aria-label="Regenerate password"
-              className="km-surface inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-medium hover:border-blue-500/40 disabled:opacity-50"
+              className="km-btn km-btn-secondary"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className={`h-4 w-4 ${generating ? "animate-spin" : ""}`} />
               Regenerate
             </button>
             <button
               type="button"
               onClick={handleCopy}
               disabled={!result || generating}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              className="km-btn km-btn-primary"
             >
-              {copiedJustNow ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Copy className="h-4 w-4" />
-              )}
+              {copiedJustNow ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copiedJustNow ? "Copied" : "Copy"}
             </button>
           </div>
         </div>
 
         {result && (
-          <div className="mt-4 space-y-2">
+          <div className="mt-5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              <span className="inline-flex items-center gap-1.5 font-medium text-primary">
+                <ShieldCheck className="h-4 w-4 text-accent-strong" />
                 Strength: {result.strength.label}
               </span>
-              <span className="text-[var(--text-secondary)]">
-                {result.strength.entropy_bits} bits entropy
-              </span>
+              <span className="font-mono text-[11px] text-secondary">{result.strength.entropy_bits} bits entropy</span>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {[1, 2, 3, 4].map((bar) => (
                 <div
                   key={bar}
-                  className={`h-2 rounded-full transition-colors ${
-                    result.strength.score >= bar
-                      ? strengthColors[result.strength.score]
-                      : "bg-slate-700/35"
-                  }`}
+                  className="h-1.5 rounded-full transition-all"
+                  style={{
+                    backgroundColor:
+                      result.strength.score >= bar ? strengthColor(result.strength.score) : "var(--bg-hover)",
+                  }}
                 />
               ))}
             </div>
@@ -181,13 +166,13 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
         )}
       </div>
 
-      <div className="km-surface space-y-5 rounded-2xl p-6">
+      <div className="km-card space-y-6 p-6">
         <div>
-          <div className="mb-2 flex items-center justify-between">
-            <label htmlFor="generator-length" className="text-sm font-medium">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <label htmlFor="generator-length" className="text-sm font-semibold text-primary">
               Password Length
             </label>
-            <span className="rounded-lg bg-blue-500/15 px-2.5 py-1 font-mono text-xs font-semibold text-blue-400">
+            <span className="rounded-lg border border-accent-border/60 bg-accent-soft px-2.5 py-1 font-mono text-xs font-semibold text-accent-strong">
               {options.length} characters
             </span>
           </div>
@@ -197,12 +182,11 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
             min={8}
             max={64}
             value={options.length}
-            onChange={(e) =>
-              setOptions({ ...options, length: Number(e.target.value) })
-            }
-            className="w-full cursor-pointer accent-blue-600"
+            onChange={(e) => setOptions({ ...options, length: Number(e.target.value) })}
+            className="km-range"
+            style={{ ["--km-range-progress" as string]: `${progress}%` }}
           />
-          <div className="mt-1 flex justify-between text-[11px] text-[var(--text-muted)]">
+          <div className="mt-2 flex justify-between text-[11px] text-faint">
             <span>8</span>
             <span>16</span>
             <span>32</span>
@@ -223,21 +207,21 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
           ).map(([key, label]) => (
             <label
               key={key}
-              className="km-elevated flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-sm"
+              className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-elevated/40 px-4 py-3 text-sm text-primary transition hover:bg-hover/70"
             >
               <span>{label}</span>
               <input
                 type="checkbox"
                 checked={options[key]}
                 onChange={() => toggleOption(key)}
-                className="h-4 w-4 accent-blue-600"
+                className="km-check"
               />
             </label>
           ))}
         </div>
 
-        <div className="km-elevated flex items-start gap-2.5 rounded-xl p-3.5 text-xs text-[var(--text-secondary)]">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
+        <div className="flex items-start gap-3 rounded-xl border border-line bg-muted/30 p-4 text-xs leading-relaxed text-secondary">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent-strong" />
           <span>
             Generated passwords are never automatically saved to your vault. Copy
             or generate directly inside the Add/Edit Credential dialog when ready.

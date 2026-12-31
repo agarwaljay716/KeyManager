@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, RefreshCw, Star, X } from "lucide-react";
 import { api, formatError } from "../api";
+import { strengthColor } from "../lib/presentation";
 import type { CredentialInput, CredentialView, PasswordStrength } from "../types";
 
 const PRESET_CATEGORIES = [
@@ -164,28 +165,21 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
     }
   };
 
-  const strengthColors = [
-    "bg-slate-500",
-    "bg-red-500",
-    "bg-amber-500",
-    "bg-blue-500",
-    "bg-emerald-500",
-  ];
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+      className="km-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={editing ? "Edit Credential" : "Add Credential"}
     >
-      <div className="km-surface max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6 shadow-2xl">
-        <div className="mb-5 flex items-center justify-between">
+      <div className="km-dialog max-h-[92vh] w-full max-w-2xl overflow-y-auto p-6 sm:p-7">
+        <div className="mb-6 flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">
+            <p className="km-eyebrow mb-2 text-accent-strong">{editing ? "Update entry" : "New entry"}</p>
+            <h2 className="font-display text-xl font-semibold tracking-tight text-primary">
               {editing ? "Edit Credential" : "Add New Credential"}
             </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <p className="mt-1 text-xs leading-relaxed text-secondary">
               Encrypted with AES-256-GCM and a unique random nonce before saving.
             </p>
           </div>
@@ -194,19 +188,16 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
             onClick={onClose}
             disabled={saving}
             aria-label="Close modal"
-            className="km-elevated cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="km-btn km-btn-secondary km-btn-icon"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label
-                htmlFor="credential-site-name"
-                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-              >
+              <label htmlFor="credential-site-name" className="km-label">
                 Site / Application Name *
               </label>
               <input
@@ -218,15 +209,12 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
                 maxLength={200}
                 required
                 autoFocus
-                className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                className="km-input rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label
-                htmlFor="credential-url"
-                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-              >
+              <label htmlFor="credential-url" className="km-label">
                 Website URL
               </label>
               <input
@@ -236,22 +224,19 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://example.com"
                 maxLength={2048}
-                className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                className="km-input rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label
-                htmlFor="credential-category"
-                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-              >
+              <label htmlFor="credential-category" className="km-label">
                 Category
               </label>
               <select
                 id="credential-category"
                 value={PRESET_CATEGORIES.includes(category) ? category : "General"}
                 onChange={(e) => setCategory(e.target.value)}
-                className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                className="km-input rounded-xl px-3.5 py-2.5 text-sm"
               >
                 {PRESET_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -262,10 +247,7 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="credential-username"
-                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-              >
+              <label htmlFor="credential-username" className="km-label">
                 Username
               </label>
               <input
@@ -276,15 +258,12 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
                 placeholder="username"
                 maxLength={300}
                 autoComplete="off"
-                className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                className="km-input rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label
-                htmlFor="credential-email"
-                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-              >
+              <label htmlFor="credential-email" className="km-label">
                 Email
               </label>
               <input
@@ -295,23 +274,20 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
                 placeholder="name@example.com"
                 maxLength={320}
                 autoComplete="off"
-                className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                className="km-input rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
           </div>
 
           <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label
-                htmlFor="credential-password"
-                className="text-xs font-medium text-[var(--text-secondary)]"
-              >
+            <div className="mb-1.5 flex items-center justify-between gap-3">
+              <label htmlFor="credential-password" className="km-label mb-0">
                 Password
               </label>
               <button
                 type="button"
                 onClick={handleQuickGenerate}
-                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300"
+                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-accent-strong hover:underline"
               >
                 <RefreshCw className="h-3 w-3" />
                 Generate Strong Password
@@ -326,43 +302,40 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
                 placeholder="Enter or generate a strong password"
                 maxLength={4096}
                 autoComplete="new-password"
-                className="km-input w-full rounded-xl py-2.5 pr-10 pl-3.5 font-mono text-sm"
+                className="km-input w-full rounded-xl py-2.5 pr-11 pl-3.5 font-mono text-sm"
               />
               <button
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? "Hide password" : "Show password"}
-                className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                className="km-icon-btn absolute top-1/2 right-2 -translate-y-1/2"
               >
                 {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
             {strength && (
-              <div className="mt-2 flex items-center gap-3">
-                <div className="grid flex-1 grid-cols-4 gap-1">
+              <div className="mt-3 flex items-center gap-3">
+                <div className="grid flex-1 grid-cols-4 gap-1.5">
                   {[1, 2, 3, 4].map((bar) => (
                     <div
                       key={bar}
-                      className={`h-1.5 rounded-full ${
-                        strength.score >= bar
-                          ? strengthColors[strength.score]
-                          : "bg-slate-700/40"
-                      }`}
+                      className="h-1.5 rounded-full transition-all"
+                      style={{
+                        backgroundColor:
+                          strength.score >= bar ? strengthColor(strength.score) : "var(--bg-hover)",
+                      }}
                     />
                   ))}
                 </div>
-                <span className="text-xs text-[var(--text-secondary)]">
-                  {strength.label} ({strength.entropy_bits}b)
+                <span className="shrink-0 text-xs text-secondary">
+                  {strength.label} <span className="font-mono text-[11px] text-faint">({strength.entropy_bits}b)</span>
                 </span>
               </div>
             )}
           </div>
 
           <div>
-            <label
-              htmlFor="credential-notes"
-              className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-            >
+            <label htmlFor="credential-notes" className="km-label">
               Encrypted Notes
             </label>
             <textarea
@@ -372,50 +345,38 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Recovery hints, account IDs, or security notes..."
               maxLength={16384}
-              className="km-input w-full rounded-xl px-3.5 py-2 text-sm"
+              className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
             />
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm text-primary">
             <input
               type="checkbox"
               checked={favorite}
               onChange={(e) => setFavorite(e.target.checked)}
-              className="h-4 w-4 accent-blue-600"
+              className="km-check"
             />
-            <Star
-              className={`h-4 w-4 ${
-                favorite ? "fill-amber-400 text-amber-400" : "text-[var(--text-muted)]"
-              }`}
-            />
+            <Star className={`h-4 w-4 ${favorite ? "fill-warning text-warning" : "text-faint"}`} />
             <span>Mark as Favorite</span>
           </label>
 
           {errorMsg && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
+            <div className="rounded-xl border border-danger-border bg-danger-soft px-3.5 py-3 text-xs text-danger">
               {errorMsg}
             </div>
           )}
 
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex justify-end gap-2.5 border-t border-line pt-5">
             <button
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="km-elevated cursor-pointer rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-50"
+              className="km-btn km-btn-secondary"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="cursor-pointer rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50"
-            >
-              {saving
-                ? "Encrypting..."
-                : editing
-                  ? "Save Changes"
-                  : "Save Credential"}
+            <button type="submit" disabled={saving} className="km-btn km-btn-primary">
+              {saving ? "Encrypting..." : editing ? "Save Changes" : "Save Credential"}
             </button>
           </div>
         </form>

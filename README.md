@@ -1,4 +1,8 @@
-# KeyManager v1.1.0
+﻿# KeyManager v1.1.0
+
+<p align="center">
+  <img src="branding/keymanager-wordmark.png" alt="KeyManager — Digital Vault" width="520" />
+</p>
 
 **KeyManager** is a secure, 100% offline Windows desktop password manager built with **Tauri 2**, **Rust**, **SQLite**, **React**, **TypeScript**, and **Tailwind CSS**. It stores credentials only on the local device in an authenticated encrypted SQLite vault and never sends vault data, telemetry, or analytics anywhere.
 
@@ -14,7 +18,7 @@
 - **Strict URL Validation**: `open_external_url` accepts only `http://` or `https://` URLs with a host, rejecting embedded credentials, control/whitespace characters, overlong URLs, and malformed scheme forms.
 - **Frontend Hardening & UX**: session epoch prevents stale async responses repopulating the UI after lock; modal/onboarding inputs are wiped on close/lock; password fields are cleared after failed/successful attempts; double-submit guards on destructive/backup/settings actions; improved labels, focus, ARIA attributes, loading states, and explicit disclosure of Security Center score limitations.
 - **Tests & CI**: expanded Rust suite (25 tests) + Vitest/Testing Library frontend integration suite (20 tests); CI runs `npm ci`, npm audit, TypeScript/Vite build, Vitest, cargo audit, rustfmt, Clippy (`-D warnings`), Rust tests, Tauri NSIS build, SHA-256 checksum generation, and version-tag release publishing.
-- **Dependency Fix**: upgraded `rusqlite` 0.32 → 0.44 (`libsqlite3-sys` 0.30.1 → 0.41.0) to resolve RustSec advisory `RUSTSEC-2026-0459` / CVE-2026-119375.
+- **Dependency Fix**: upgraded `rusqlite` 0.32 â†’ 0.44 (`libsqlite3-sys` 0.30.1 â†’ 0.41.0) to resolve RustSec advisory `RUSTSEC-2026-0459` / CVE-2026-119375.
 
 See [`CHANGELOG.md`](CHANGELOG.md), [`SECURITY.md`](SECURITY.md), [`THREAT_MODEL.md`](THREAT_MODEL.md), and [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md) for details and limitations.
 
@@ -24,10 +28,10 @@ See [`CHANGELOG.md`](CHANGELOG.md), [`SECURITY.md`](SECURITY.md), [`THREAT_MODEL
 - **Strong Cryptography (Rust-Only)**:
   - **Argon2id** (`v0x13`, 64 MiB memory, 3 iterations, 1 lane, 32-byte CSPRNG salt) derives a 256-bit `VaultKey` kept only in Rust memory and zeroized on lock/drop.
   - **AES-256-GCM** encrypts every credential record and backup payload with a fresh 96-bit `OsRng` nonce and AAD (row UUID for credentials; vault UUID/entry count/export timestamp for v2 backups).
-  - **SQLite Vault (`keymanager_vault.db`)**: stores versioned KDF metadata, encrypted verifier token, preferences, and encrypted credential blobs—no plaintext usernames, URLs, notes, site names, or passwords in database columns. Uses WAL mode, `synchronous=FULL`, foreign keys, transactions, and a busy timeout.
+  - **SQLite Vault (`keymanager_vault.db`)**: stores versioned KDF metadata, encrypted verifier token, preferences, and encrypted credential blobsâ€”no plaintext usernames, URLs, notes, site names, or passwords in database columns. Uses WAL mode, `synchronous=FULL`, foreign keys, transactions, and a busy timeout.
 - **Credential Management**: add, edit, delete, search (`Ctrl+K`), category filter, alphabetical sort, favorites, recently added, reveal/hide password, guarded copy buttons, and validated external URL launch. Keyboard shortcuts: `Ctrl+N` new entry, `Ctrl+L` lock vault, `Ctrl+G` password generator.
-- **Cryptographic Password Generator**: length 8–128, character-class toggles, ambiguous-character exclusion (`0 O 1 l I |`), unbiased rejection sampling over `OsRng`, guaranteed inclusion of every enabled character class, and strength/entropy feedback.
-- **Security Center**: local audit for weak, empty, reused, and duplicate passwords plus missing usernames/URLs. The score is a heuristic local estimate based on password length/variety, reuse within the vault, and missing fields; it performs no online breach checks, never labels a password “compromised”, groups reuse using in-memory SHA-256 digests, and never displays plaintext passwords in findings.
+- **Cryptographic Password Generator**: length 8â€“128, character-class toggles, ambiguous-character exclusion (`0 O 1 l I |`), unbiased rejection sampling over `OsRng`, guaranteed inclusion of every enabled character class, and strength/entropy feedback.
+- **Security Center**: local audit for weak, empty, reused, and duplicate passwords plus missing usernames/URLs. The score is a heuristic local estimate based on password length/variety, reuse within the vault, and missing fields; it performs no online breach checks, never labels a password â€œcompromisedâ€, groups reuse using in-memory SHA-256 digests, and never displays plaintext passwords in findings.
 - **Encrypted Backup & Restore (`.kmbak`)**: backup format v2 with fresh per-export salt/nonce, AAD-authenticated metadata, pre-restore authentication, overwrite confirmation, atomic export, transactional restore, and read support for legacy v1 backups.
 - **Automatic Locking & Clipboard Security**: manual lock (`Ctrl+L`), inactivity timeout (1/5/10/15/30 min), lock on exit, lock on Windows session lock (`WM_WTSSESSION_CHANGE`), lock on suspend (`WM_POWERBROADCAST`), and best-effort SHA-256/generation-guarded clipboard auto-clear (default 30 s).
 - **Accessibility & Themes**: dark and light themes; labeled form fields, ARIA dialogs/status/alert regions, keyboard-dismissable modals, visible loading states, and disabled states while async actions run.
@@ -49,16 +53,16 @@ Uninstalling KeyManager preserves the vault file by default unless the user expl
 ## Install, Verify, and Build
 
 - Download the Windows x64 installer (`KeyManager_1.1.0_x64-setup.exe`) and `SHA256SUMS.txt` from the GitHub Release, verify the SHA-256 checksum, then run the installer. See [`INSTALLATION.md`](INSTALLATION.md).
-- The installer is **not code-signed** (no Authenticode certificate is available); Windows SmartScreen may show “Unknown Publisher”. Verify the SHA-256 hash before running.
+- The installer is **not code-signed** (no Authenticode certificate is available); Windows SmartScreen may show â€œUnknown Publisherâ€. Verify the SHA-256 hash before running.
 - To build and test locally or reproduce the GitHub Actions release, see [`BUILD_INSTRUCTIONS.md`](BUILD_INSTRUCTIONS.md).
 
 ## Security and Documentation
 
-- [`SECURITY.md`](SECURITY.md) — architecture, cryptographic design, clipboard/lock behavior, backup format, dependency audits, and limitations.
-- [`THREAT_MODEL.md`](THREAT_MODEL.md) — assets, trust boundaries, threats/mitigations, out-of-scope assumptions, and follow-up work.
-- [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md) — internal engineering security review, the vulnerability fixed in v1.1.0, audit results, and residual risks (not an independent third-party audit).
-- [`TEST_REPORT.md`](TEST_REPORT.md) — exact test commands, environments, results, and what was not executed.
-- [`CHANGELOG.md`](CHANGELOG.md) — release history and upgrade notes.
+- [`SECURITY.md`](SECURITY.md) â€” architecture, cryptographic design, clipboard/lock behavior, backup format, dependency audits, and limitations.
+- [`THREAT_MODEL.md`](THREAT_MODEL.md) â€” assets, trust boundaries, threats/mitigations, out-of-scope assumptions, and follow-up work.
+- [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md) â€” internal engineering security review, the vulnerability fixed in v1.1.0, audit results, and residual risks (not an independent third-party audit).
+- [`TEST_REPORT.md`](TEST_REPORT.md) â€” exact test commands, environments, results, and what was not executed.
+- [`CHANGELOG.md`](CHANGELOG.md) â€” release history and upgrade notes.
 
 ## Known Limitations
 
@@ -70,3 +74,4 @@ Uninstalling KeyManager preserves the vault file by default unless the user expl
 6. **Backup format compatibility**: v1.1.0 reads legacy v1 backups, but v1.0.0 cannot read v2 backups exported by v1.1.0. Keep an older client available only if you need legacy compatibility; upgrade all clients before relying on new backups.
 7. **Unsigned installer / no Auto-update**: no Authenticode certificate, no built-in automatic updater, and no independent security audit.
 8. **Windows-specific behavior**: session lock/suspend and installer behavior should be smoke-tested on a physical Windows 10/11 x64 host; automated CI runs Windows x64 tests/builds but cannot exercise interactive Windows session events.
+

@@ -12,13 +12,14 @@
   "app": {
     "windows": [
       {
-        "title": "KeyManager v1.1.0",
-        "width": 1240,
-        "height": 800,
-        "minWidth": 960,
-        "minHeight": 640,
+        "title": "KeyManager — Digital Vault",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 980,
+        "minHeight": 660,
         "resizable": true,
-        "center": true
+        "center": true,
+        "backgroundColor": "#07080a"
       }
     ],
     "security": {
@@ -28,8 +29,14 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "KeyManager Project",
+    "copyright": "Copyright © 2026 KeyManager Project. All rights reserved.",
+    "category": "Utility",
+    "shortDescription": "Offline encrypted password vault for Windows",
+    "longDescription": "KeyManager is a 100% offline Windows password manager. Credentials are stored in a local SQLite vault encrypted with Argon2id key derivation and AES-256-GCM authenticated encryption. No cloud, no telemetry, no accounts.",
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
@@ -39,7 +46,12 @@
       "nsis": {
         "installMode": "both",
         "languages": ["English"],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "../branding/nsis/header.bmp",
+        "sidebarImage": "../branding/nsis/sidebar.bmp",
+        "uninstallerHeaderImage": "../branding/nsis/header.bmp"
       }
     }
   }

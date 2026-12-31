@@ -1,6 +1,6 @@
 [package]
 name = "keymanager"
-version = "1.1.0"
+version = "1.1.1"
 description = "KeyManager — Secure Offline Windows Password Manager"
 authors = ["KeyManager Project"]
 edition = "2021"

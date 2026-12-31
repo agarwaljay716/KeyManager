@@ -114,7 +114,7 @@ jobs:
             - Windows session-lock and suspend listeners, strict CSP, session race protection in the UI, and expanded Rust + frontend test suites.
 
             ### Assets
-            - `KeyManager_1.1.0_x64-setup.exe` — unsigned Windows x64 installer (no code-signing certificate is available; verify the checksum before running).
+            - `KeyManager_1.1.1_x64-setup.exe` — unsigned Windows x64 installer (no code-signing certificate is available; verify the checksum before running).
             - `SHA256SUMS.txt` — SHA-256 checksum for the installer.
 
             ### Verification

@@ -1,4 +1,4 @@
-﻿# KeyManager v1.1.0
+﻿# KeyManager v1.1.1
 
 <p align="center">
   <img src="branding/keymanager-wordmark.png" alt="KeyManager — Digital Vault" width="520" />
@@ -52,7 +52,7 @@ Uninstalling KeyManager preserves the vault file by default unless the user expl
 
 ## Install, Verify, and Build
 
-- Download the Windows x64 installer (`KeyManager_1.1.0_x64-setup.exe`) and `SHA256SUMS.txt` from the GitHub Release, verify the SHA-256 checksum, then run the installer. See [`INSTALLATION.md`](INSTALLATION.md).
+- Download the Windows x64 installer (`KeyManager_1.1.1_x64-setup.exe`) and `SHA256SUMS.txt` from the GitHub Release, verify the SHA-256 checksum, then run the installer. See [`INSTALLATION.md`](INSTALLATION.md).
 - The installer is **not code-signed** (no Authenticode certificate is available); Windows SmartScreen may show â€œUnknown Publisherâ€. Verify the SHA-256 hash before running.
 - To build and test locally or reproduce the GitHub Actions release, see [`BUILD_INSTRUCTIONS.md`](BUILD_INSTRUCTIONS.md).
 

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-ssr/
+target/
+*.local
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.kmbak
+*.sqlite
+*.sqlite3
+.DS_Store
+Thumbs.db

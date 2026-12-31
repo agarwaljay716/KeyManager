@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Info, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, formatError } from "../api";
 import type { GeneratedPasswordResult, PasswordGeneratorOptions } from "../types";
@@ -22,29 +22,59 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
   });
   const [result, setResult] = useState<GeneratedPasswordResult | null>(null);
   const [copiedJustNow, setCopiedJustNow] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  // Sequence token: a slow earlier request must never overwrite a newer result.
+  const requestSeqRef = useRef(0);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      // Invalidate in-flight generation and clear the copy badge timer on unmount.
+      requestSeqRef.current += 1;
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const regenerate = useCallback(
     async (opts: PasswordGeneratorOptions) => {
+      const requestId = ++requestSeqRef.current;
+      setGenerating(true);
       try {
         const res = await api.generatePassword(opts);
-        setResult(res);
+        if (requestSeqRef.current === requestId) {
+          setResult(res);
+        }
       } catch (err) {
-        onToast("error", formatError(err));
+        if (requestSeqRef.current === requestId) {
+          setResult(null);
+          onToast("error", formatError(err));
+        }
+      } finally {
+        if (requestSeqRef.current === requestId) {
+          setGenerating(false);
+        }
       }
     },
     [onToast]
   );
 
   useEffect(() => {
-    regenerate(options);
+    void regenerate(options);
   }, [options, regenerate]);
 
   const handleCopy = async () => {
-    if (!result) return;
+    if (!result || generating) return;
     try {
       const timeout = await api.copyGeneratedToClipboard(result.password);
       setCopiedJustNow(true);
-      setTimeout(() => setCopiedJustNow(false), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedJustNow && setCopiedJustNow(false);
+      }, 1800);
       onCopied(timeout);
       onToast(
         "success",
@@ -90,15 +120,20 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
 
       <div className="km-surface rounded-2xl p-6 shadow-sm">
         <div className="km-elevated flex flex-col gap-4 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1 font-mono text-lg tracking-wide break-all select-all">
+          <div
+            className="min-w-0 flex-1 font-mono text-lg tracking-wide break-all select-all"
+            aria-live="polite"
+            aria-label="Generated password"
+          >
             {result?.password || "..."}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => regenerate(options)}
+              disabled={generating}
               aria-label="Regenerate password"
-              className="km-surface inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-medium hover:border-blue-500/40"
+              className="km-surface inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-medium hover:border-blue-500/40 disabled:opacity-50"
             >
               <RefreshCw className="h-4 w-4" />
               Regenerate
@@ -106,7 +141,8 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500"
+              disabled={!result || generating}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
             >
               {copiedJustNow ? (
                 <Check className="h-4 w-4" />
@@ -148,12 +184,15 @@ export const PasswordGeneratorView: React.FC<PasswordGeneratorViewProps> = ({
       <div className="km-surface space-y-5 rounded-2xl p-6">
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <label className="text-sm font-medium">Password Length</label>
+            <label htmlFor="generator-length" className="text-sm font-medium">
+              Password Length
+            </label>
             <span className="rounded-lg bg-blue-500/15 px-2.5 py-1 font-mono text-xs font-semibold text-blue-400">
               {options.length} characters
             </span>
           </div>
           <input
+            id="generator-length"
             type="range"
             min={8}
             max={64}

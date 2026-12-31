@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, RefreshCw, Star, X } from "lucide-react";
 import { api, formatError } from "../api";
 import type { CredentialInput, CredentialView, PasswordStrength } from "../types";
@@ -41,9 +41,28 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
   const [strength, setStrength] = useState<PasswordStrength | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Tracks whether the modal is still open so async responses started before a
+  // close/lock cannot repopulate hidden credential state.
+  const openRef = useRef(open);
+  openRef.current = open;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      // Wipe all credential fields whenever the modal closes (save, cancel, Escape, or vault lock).
+      setSiteName("");
+      setUrl("");
+      setUsername("");
+      setEmail("");
+      setPassword("");
+      setCategory("Personal");
+      setNotes("");
+      setFavorite(false);
+      setShowPw(false);
+      setStrength(null);
+      setErrorMsg(null);
+      setSaving(false);
+      return;
+    }
     if (editing) {
       setSiteName(editing.site_name);
       setUrl(editing.url);
@@ -96,15 +115,17 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
         symbols: true,
         exclude_ambiguous: true,
       });
+      if (!openRef.current) return;
       setPassword(res.password);
       setShowPw(true);
     } catch (err) {
-      onToast("error", formatError(err));
+      if (openRef.current) onToast("error", formatError(err));
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setErrorMsg(null);
     if (!siteName.trim()) {
       setErrorMsg("Site or application name is required.");
@@ -133,9 +154,13 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
       }
       onClose();
     } catch (err) {
-      setErrorMsg(formatError(err));
+      if (openRef.current) {
+        setErrorMsg(formatError(err));
+      }
     } finally {
-      setSaving(false);
+      if (openRef.current) {
+        setSaving(false);
+      }
     }
   };
 
@@ -167,8 +192,9 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             aria-label="Close modal"
-            className="km-elevated cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="km-elevated cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -177,37 +203,52 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="credential-site-name"
+                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Site / Application Name *
               </label>
               <input
+                id="credential-site-name"
                 type="text"
                 value={siteName}
                 onChange={(e) => setSiteName(e.target.value)}
                 placeholder="e.g. GitHub, Chase Bank, AWS Console"
+                maxLength={200}
+                required
                 autoFocus
                 className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="credential-url"
+                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Website URL
               </label>
               <input
+                id="credential-url"
                 type="text"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://example.com"
+                maxLength={2048}
                 className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="credential-category"
+                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Category
               </label>
               <select
+                id="credential-category"
                 value={PRESET_CATEGORIES.includes(category) ? category : "General"}
                 onChange={(e) => setCategory(e.target.value)}
                 className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
@@ -221,27 +262,39 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="credential-username"
+                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Username
               </label>
               <input
+                id="credential-username"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="username"
+                maxLength={300}
+                autoComplete="off"
                 className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="credential-email"
+                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Email
               </label>
               <input
+                id="credential-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@example.com"
+                maxLength={320}
+                autoComplete="off"
                 className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
@@ -249,7 +302,10 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
 
           <div>
             <div className="mb-1 flex items-center justify-between">
-              <label className="text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="credential-password"
+                className="text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Password
               </label>
               <button
@@ -263,10 +319,13 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
             </div>
             <div className="relative">
               <input
+                id="credential-password"
                 type={showPw ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter or generate a strong password"
+                maxLength={4096}
+                autoComplete="new-password"
                 className="km-input w-full rounded-xl py-2.5 pr-10 pl-3.5 font-mono text-sm"
               />
               <button
@@ -300,14 +359,19 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+            <label
+              htmlFor="credential-notes"
+              className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+            >
               Encrypted Notes
             </label>
             <textarea
+              id="credential-notes"
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Recovery hints, account IDs, or security notes..."
+              maxLength={16384}
               className="km-input w-full rounded-xl px-3.5 py-2 text-sm"
             />
           </div>
@@ -337,7 +401,8 @@ export const CredentialModal: React.FC<CredentialModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="km-elevated cursor-pointer rounded-xl px-4 py-2.5 text-sm font-medium"
+              disabled={saving}
+              className="km-elevated cursor-pointer rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-50"
             >
               Cancel
             </button>

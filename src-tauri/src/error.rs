@@ -16,11 +16,17 @@ impl KeyManagerError {
     }
 
     pub fn locked() -> Self {
-        Self::new("VAULT_LOCKED", "Vault is locked. Unlock with your master password to continue.")
+        Self::new(
+            "VAULT_LOCKED",
+            "Vault is locked. Unlock with your master password to continue.",
+        )
     }
 
     pub fn invalid_password() -> Self {
-        Self::new("INVALID_MASTER_PASSWORD", "Incorrect master password or corrupted vault authentication tag.")
+        Self::new(
+            "INVALID_MASTER_PASSWORD",
+            "Incorrect master password or corrupted vault authentication tag.",
+        )
     }
 
     pub fn validation(msg: impl Into<String>) -> Self {

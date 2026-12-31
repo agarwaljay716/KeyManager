@@ -1,46 +1,125 @@
-name: Build Windows NSIS Installer
+name: Verify, Build & Release Windows Installer
 
 on:
   push:
     branches: [main]
     tags: ['v*']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  verify-and-build:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: npm
 
-      - name: Setup Rust toolchain (stable) with x86_64-pc-windows-msvc target
+      - name: Setup Rust toolchain (stable, x86_64-pc-windows-msvc)
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
 
-      - name: Install npm dependencies
-        run: npm install
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install npm dependencies from lockfile
+        run: npm ci
+
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high
+
+      - name: Frontend typecheck and production build
+        run: npm run build
+
+      - name: Frontend component and integration tests
+        run: npm test
+
+      - name: Install cargo-audit (prebuilt, pinned v0.23.0)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Join-Path $env:RUNNER_TEMP "cargo-audit.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "cargo-audit"
+          $url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-pc-windows-msvc-v0.23.0.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem -Path $dir -Recurse -Filter "cargo-audit.exe" | Select-Object -First 1
+          if (-not $exe) { throw "cargo-audit.exe not found in archive" }
+          Add-Content -Path $env:GITHUB_PATH -Value $exe.DirectoryName
+
+      - name: Audit Rust dependencies (RustSec advisory database)
+        run: cargo audit --file src-tauri/Cargo.lock
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Lint Rust with Clippy (warnings are errors)
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run Rust security and vault tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Build Tauri app (Windows x64 NSIS installer)
         run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
 
-      - name: Upload installer as artifact
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $nsisDir = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $exe = Get-ChildItem -Path $nsisDir -Filter "KeyManager_*_x64-setup.exe" | Select-Object -First 1
+          if (-not $exe) { throw "NSIS installer not found in $nsisDir" }
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $exe.FullName).Hash.ToLowerInvariant()
+          $line = "$hash  $($exe.Name)"
+          [System.IO.File]::WriteAllText(
+            (Join-Path $PWD "SHA256SUMS.txt"),
+            $line + "`n",
+            [System.Text.UTF8Encoding]::new($false)
+          )
+          Write-Output $line
+
+      - name: Upload installer and checksum as artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KeyManager-Setup
-          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          name: KeyManager-Windows-x64
+          path: |
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/KeyManager_*_x64-setup.exe
+            SHA256SUMS.txt
           if-no-files-found: error
 
-      - name: Create GitHub Release (on version tags)
+      - name: Create GitHub Release (version tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          name: KeyManager ${{ github.ref_name }}
+          body: |
+            Windows x64 NSIS installer for **KeyManager ${{ github.ref_name }}**.
+
+            ### Highlights
+            - Security-hardened v1.1.0 release: authenticated backup format v2 (fresh per-export salt, nonce, and AAD-bound vault ID + entry count; legacy v1 backups still verifiable), strict backup validation and atomic restore, progressive unlock delay, zeroization hardening, least-privilege Tauri capabilities, and validated external URLs.
+            - Clipboard secrets are cleared on manual lock, inactivity lock, Windows session lock, and suspend only when the clipboard still matches the copied value.
+            - Windows session-lock and suspend listeners, strict CSP, session race protection in the UI, and expanded Rust + frontend test suites.
+
+            ### Assets
+            - `KeyManager_1.1.0_x64-setup.exe` — unsigned Windows x64 installer (no code-signing certificate is available; verify the checksum before running).
+            - `SHA256SUMS.txt` — SHA-256 checksum for the installer.
+
+            ### Verification
+            - Built and tested on GitHub Actions `windows-latest`. Installation, upgrade, and interactive Windows session-lock behavior should be verified on a physical Windows 10/11 x64 host; see the repository docs for details and known limitations.
+          files: |
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/KeyManager_*_x64-setup.exe
+            SHA256SUMS.txt
+          fail_on_unmatched_files: true

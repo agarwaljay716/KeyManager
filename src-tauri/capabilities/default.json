@@ -1,13 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Restrictive capabilities for KeyManager offline vault",
+  "description": "Least-privilege capabilities for KeyManager offline vault: frontend may invoke app commands, listen to app events, and open native file dialogs. Direct clipboard, filesystem, shell, and HTTP plugin access from the webview is intentionally not granted.",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "dialog:allow-open",
-    "dialog:allow-save",
-    "clipboard-manager:allow-read-text",
-    "clipboard-manager:allow-write-text"
+    "dialog:allow-save"
   ]
 }

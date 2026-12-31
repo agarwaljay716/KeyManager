@@ -43,12 +43,51 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
+  const clearMasterInputs = () => {
+    setMasterPassword("");
+    setConfirmPassword("");
+    setShowPw(false);
+    setStrength(null);
+    setUnderstoodIrrecoverable(false);
+  };
+
+  const goToStep = (next: "welcome" | "create" | "unlock") => {
+    clearMasterInputs();
+    setErrorMsg(null);
+    setStep(next);
+  };
+
+  const closeRestoreModal = () => {
+    setRestoreOpen(false);
+    setBackupPath("");
+    setBackupPassword("");
+    setConfirmOverwrite(false);
+  };
+
   useEffect(() => {
     setStep(status.initialized ? "unlock" : "welcome");
     setMasterPassword("");
     setConfirmPassword("");
+    setShowPw(false);
+    setStrength(null);
     setErrorMsg(null);
+    setRestoreOpen(false);
+    setBackupPath("");
+    setBackupPassword("");
+    setConfirmOverwrite(false);
   }, [status.initialized]);
+
+  // Escape closes the restore modal and wipes its sensitive fields.
+  useEffect(() => {
+    if (!restoreOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !restoring) {
+        closeRestoreModal();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [restoreOpen, restoring]);
 
   useEffect(() => {
     if (step !== "create") return;
@@ -88,11 +127,11 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
     setLoading(true);
     try {
       const next = await api.initializeVault(masterPassword, confirmPassword);
-      setMasterPassword("");
-      setConfirmPassword("");
+      clearMasterInputs();
       onToast("success", "Encrypted vault initialized locally.");
       onUnlocked(next);
     } catch (err) {
+      clearMasterInputs();
       setErrorMsg(formatError(err));
     } finally {
       setLoading(false);
@@ -109,10 +148,12 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
     setLoading(true);
     try {
       const next = await api.unlockVault(masterPassword);
-      setMasterPassword("");
+      clearMasterInputs();
       onToast("success", "Vault unlocked.");
       onUnlocked(next);
     } catch (err) {
+      // Clear after any unlock attempt so a rejected password does not linger in memory/UI.
+      clearMasterInputs();
       setErrorMsg(formatError(err));
     } finally {
       setLoading(false);
@@ -120,6 +161,7 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
   };
 
   const handlePickBackup = async () => {
+    if (restoring) return;
     try {
       const p = await api.pickBackupOpenPath();
       if (p) setBackupPath(p);
@@ -145,11 +187,12 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
         backupPassword,
         status.initialized ? confirmOverwrite : false
       );
-      setBackupPassword("");
-      setRestoreOpen(false);
+      closeRestoreModal();
       onToast("success", "Encrypted backup verified and restored.");
       onUnlocked(next);
     } catch (err) {
+      // Clear the password after a failed restore attempt; keep path for retry.
+      setBackupPassword("");
       onToast("error", formatError(err));
     } finally {
       setRestoring(false);
@@ -235,14 +278,17 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
             <div className="flex flex-col gap-3 pt-2 sm:flex-row">
               <button
                 type="button"
-                onClick={() => setStep("create")}
+                onClick={() => goToStep("create")}
                 className="flex-1 cursor-pointer rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-500"
               >
                 Create Master Password
               </button>
               <button
                 type="button"
-                onClick={() => setRestoreOpen(true)}
+                onClick={() => {
+                  closeRestoreModal();
+                  setRestoreOpen(true);
+                }}
                 className="km-elevated inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition hover:border-blue-500/50"
               >
                 <ArchiveRestore className="h-4 w-4 text-blue-400" />
@@ -263,15 +309,21 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="create-master-password"
+                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Master Password
               </label>
               <div className="relative">
                 <input
+                  id="create-master-password"
                   type={showPw ? "text" : "password"}
                   value={masterPassword}
                   onChange={(e) => setMasterPassword(e.target.value)}
                   placeholder="Minimum 8 characters (14+ recommended)"
+                  autoComplete="new-password"
+                  disabled={loading}
                   autoFocus
                   className="km-input w-full rounded-xl py-2.5 pr-10 pl-3.5 text-sm"
                 />
@@ -314,14 +366,20 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="create-confirm-password"
+                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Confirm Master Password
               </label>
               <input
+                id="create-confirm-password"
                 type={showPw ? "text" : "password"}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter your master password"
+                autoComplete="new-password"
+                disabled={loading}
                 className="km-input w-full rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
@@ -342,6 +400,7 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
                 <input
                   type="checkbox"
                   checked={understoodIrrecoverable}
+                  disabled={loading}
                   onChange={(e) => setUnderstoodIrrecoverable(e.target.checked)}
                   className="h-4 w-4 rounded accent-blue-600"
                 />
@@ -351,7 +410,11 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
             </div>
 
             {errorMsg && (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400"
+              >
                 {errorMsg}
               </div>
             )}
@@ -359,8 +422,9 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
             <div className="flex items-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => setStep("welcome")}
-                className="km-elevated cursor-pointer rounded-xl px-4 py-2.5 text-sm font-medium"
+                onClick={() => goToStep("welcome")}
+                disabled={loading}
+                className="km-elevated cursor-pointer rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-50"
               >
                 Back
               </button>
@@ -392,15 +456,21 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+              <label
+                htmlFor="unlock-master-password"
+                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Master Password
               </label>
               <div className="relative">
                 <input
+                  id="unlock-master-password"
                   type={showPw ? "text" : "password"}
                   value={masterPassword}
                   onChange={(e) => setMasterPassword(e.target.value)}
                   placeholder="Enter your master password"
+                  autoComplete="current-password"
+                  disabled={loading}
                   autoFocus
                   className="km-input w-full rounded-xl py-2.5 pr-10 pl-3.5 text-sm"
                 />
@@ -416,7 +486,11 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
             </div>
 
             {errorMsg && (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400"
+              >
                 {errorMsg}
               </div>
             )}
@@ -424,8 +498,12 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => setRestoreOpen(true)}
-                className="km-elevated inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-medium hover:border-blue-500/40"
+                disabled={loading}
+                onClick={() => {
+                  closeRestoreModal();
+                  setRestoreOpen(true);
+                }}
+                className="km-elevated inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-medium hover:border-blue-500/40 disabled:opacity-50"
               >
                 <ArchiveRestore className="h-4 w-4 text-blue-400" />
                 Restore Backup
@@ -444,20 +522,31 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
 
       {/* Restore Encrypted Backup Modal */}
       {restoreOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="restore-dialog-title"
+        >
           <div className="km-surface w-full max-w-md rounded-2xl p-6 shadow-2xl">
-            <h3 className="text-lg font-semibold">Restore Encrypted Backup</h3>
+            <h3 id="restore-dialog-title" className="text-lg font-semibold">
+              Restore Encrypted Backup
+            </h3>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
               Backup authenticity is verified via AES-256-GCM before any local vault
               data is modified.
             </p>
             <form onSubmit={handleRestore} className="mt-4 space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                <label
+                  htmlFor="restore-backup-path"
+                  className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+                >
                   Backup File (.kmbak)
                 </label>
                 <div className="flex gap-2">
                   <input
+                    id="restore-backup-path"
                     type="text"
                     readOnly
                     value={backupPath}
@@ -466,22 +555,29 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
                   />
                   <button
                     type="button"
+                    disabled={restoring}
                     onClick={handlePickBackup}
-                    className="km-elevated cursor-pointer rounded-xl px-3 py-2 text-xs font-medium"
+                    className="km-elevated cursor-pointer rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-50"
                   >
                     Browse
                   </button>
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                <label
+                  htmlFor="restore-backup-password"
+                  className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+                >
                   Backup Master Password
                 </label>
                 <input
+                  id="restore-backup-password"
                   type="password"
                   value={backupPassword}
                   onChange={(e) => setBackupPassword(e.target.value)}
                   placeholder="Enter master password used for this backup"
+                  autoComplete="off"
+                  disabled={restoring}
                   className="km-input w-full rounded-xl px-3 py-2 text-sm"
                 />
               </div>
@@ -491,6 +587,7 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
                   <input
                     type="checkbox"
                     checked={confirmOverwrite}
+                    disabled={restoring}
                     onChange={(e) => setConfirmOverwrite(e.target.checked)}
                     className="mt-0.5 h-4 w-4 accent-blue-600"
                   />
@@ -505,11 +602,9 @@ export const OnboardingScreens: React.FC<OnboardingProps> = ({
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setRestoreOpen(false);
-                    setBackupPassword("");
-                  }}
-                  className="km-elevated cursor-pointer rounded-xl px-4 py-2 text-xs font-medium"
+                  disabled={restoring}
+                  onClick={closeRestoreModal}
+                  className="km-elevated cursor-pointer rounded-xl px-4 py-2 text-xs font-medium disabled:opacity-50"
                 >
                   Cancel
                 </button>

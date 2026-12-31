@@ -40,6 +40,7 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
   const [restoring, setRestoring] = useState(false);
 
   const handleExport = async () => {
+    if (exporting) return;
     try {
       const dest = await api.pickBackupSavePath();
       if (!dest) return;
@@ -59,6 +60,7 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (verifying) return;
     if (!verifyPath || !verifyPassword) {
       onToast("error", "Select a backup file and enter its master password.");
       return;
@@ -68,17 +70,19 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
     try {
       const res = await api.verifyEncryptedBackup(verifyPath, verifyPassword);
       setVerifiedResult(res);
-      setVerifyPassword("");
       onToast("success", "Backup signature and AES-256-GCM tag verified.");
     } catch (err) {
       onToast("error", formatError(err));
     } finally {
+      // Clear the backup password after every verification attempt.
+      setVerifyPassword("");
       setVerifying(false);
     }
   };
 
   const handleRestore = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (restoring) return;
     if (!restorePath || !restorePassword) {
       onToast("error", "Select a backup file and enter its master password.");
       return;
@@ -97,13 +101,15 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
         restorePassword,
         confirmOverwrite
       );
-      setRestorePassword("");
-      setConfirmOverwrite(false);
       onToast("success", "Vault restored from verified encrypted backup.");
       onRestored(next);
     } catch (err) {
       onToast("error", formatError(err));
     } finally {
+      // Clear the backup password and overwrite confirmation after every
+      // restore attempt so retries require a fresh explicit confirmation.
+      setRestorePassword("");
+      setConfirmOverwrite(false);
       setRestoring(false);
     }
   };
@@ -131,9 +137,11 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
                 Export Encrypted Vault Backup
               </h3>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Preserves cryptographic KDF metadata, format version, and all{" "}
-                {status.entry_count} credentials encrypted under your master
-                password with a fresh random nonce.
+                Preserves vault KDF metadata and all {status.entry_count}{" "}
+                credentials encrypted with a fresh random backup salt, a fresh
+                AES-256-GCM nonce, and authenticated metadata for every export.
+                Verification requires your master password; plaintext backups
+                are never written.
               </p>
             </div>
           </div>
@@ -170,11 +178,15 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
           </p>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+            <label
+              htmlFor="verify-backup-path"
+              className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+            >
               Backup File
             </label>
             <div className="flex gap-2">
               <input
+                id="verify-backup-path"
                 type="text"
                 readOnly
                 value={verifyPath}
@@ -183,11 +195,16 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
               />
               <button
                 type="button"
+                disabled={verifying}
                 onClick={async () => {
-                  const p = await api.pickBackupOpenPath();
-                  if (p) setVerifyPath(p);
+                  try {
+                    const p = await api.pickBackupOpenPath();
+                    if (p) setVerifyPath(p);
+                  } catch (err) {
+                    onToast("error", formatError(err));
+                  }
                 }}
-                className="km-elevated cursor-pointer rounded-xl px-3 py-2 text-xs font-medium"
+                className="km-elevated cursor-pointer rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-50"
               >
                 Browse
               </button>
@@ -195,14 +212,20 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+            <label
+              htmlFor="verify-backup-password"
+              className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+            >
               Backup Master Password
             </label>
             <input
+              id="verify-backup-password"
               type="password"
               value={verifyPassword}
+              disabled={verifying}
               onChange={(e) => setVerifyPassword(e.target.value)}
               placeholder="Master password for backup"
+              autoComplete="off"
               className="km-input w-full rounded-xl px-3 py-2 text-sm"
             />
           </div>
@@ -244,11 +267,15 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
           </p>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+            <label
+              htmlFor="restore-backup-path"
+              className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+            >
               Backup File
             </label>
             <div className="flex gap-2">
               <input
+                id="restore-backup-path"
                 type="text"
                 readOnly
                 value={restorePath}
@@ -257,11 +284,16 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
               />
               <button
                 type="button"
+                disabled={restoring}
                 onClick={async () => {
-                  const p = await api.pickBackupOpenPath();
-                  if (p) setRestorePath(p);
+                  try {
+                    const p = await api.pickBackupOpenPath();
+                    if (p) setRestorePath(p);
+                  } catch (err) {
+                    onToast("error", formatError(err));
+                  }
                 }}
-                className="km-elevated cursor-pointer rounded-xl px-3 py-2 text-xs font-medium"
+                className="km-elevated cursor-pointer rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-50"
               >
                 Browse
               </button>
@@ -269,14 +301,20 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+            <label
+              htmlFor="restore-backup-password"
+              className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+            >
               Backup Master Password
             </label>
             <input
+              id="restore-backup-password"
               type="password"
               value={restorePassword}
+              disabled={restoring}
               onChange={(e) => setRestorePassword(e.target.value)}
               placeholder="Master password for backup"
+              autoComplete="off"
               className="km-input w-full rounded-xl px-3 py-2 text-sm"
             />
           </div>
@@ -286,6 +324,7 @@ export const BackupRestoreView: React.FC<BackupRestoreViewProps> = ({
               <input
                 type="checkbox"
                 checked={confirmOverwrite}
+                disabled={restoring}
                 onChange={(e) => setConfirmOverwrite(e.target.checked)}
                 className="mt-0.5 h-4 w-4 accent-blue-600"
               />

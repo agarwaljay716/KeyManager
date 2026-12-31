@@ -207,12 +207,39 @@ export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({
         </>
       )}
 
+      {!report && loading && (
+        <div
+          role="status"
+          className="km-surface flex items-center justify-center rounded-2xl p-12 text-sm text-[var(--text-secondary)]"
+        >
+          <RefreshCw className="mr-2 h-5 w-5 animate-spin text-blue-400" />
+          Scanning encrypted vault locally...
+        </div>
+      )}
+
       {!report && !loading && (
         <div className="km-surface flex items-center justify-center rounded-2xl p-12 text-sm text-[var(--text-secondary)]">
           <ShieldCheck className="mr-2 h-5 w-5 text-blue-400" />
           Click Re-scan Vault to run a local security analysis.
         </div>
       )}
+
+      <div
+        data-testid="security-score-limitations"
+        className="km-elevated rounded-2xl p-4 text-xs leading-relaxed text-[var(--text-secondary)]"
+      >
+        <strong className="text-[var(--text-primary)]">
+          How this score works &amp; its limits:
+        </strong>{" "}
+        The score is a local, heuristic estimate based only on password length,
+        character variety, reuse between entries, and missing fields inside your
+        vault. It is not a guarantee of account security. KeyManager performs no
+        online checks and cannot know whether a password has appeared in a data
+        breach or been compromised elsewhere — a password is never labeled
+        &ldquo;compromised&rdquo; here. Reused passwords are grouped by an
+        in-memory SHA-256 digest and plaintext passwords are not displayed in the
+        findings list.
+      </div>
     </div>
   );
 };

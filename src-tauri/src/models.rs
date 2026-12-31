@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+fn zeroize_string(value: &mut String) {
+    value.zeroize();
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KdfParams {
     pub algorithm: String,
@@ -48,6 +52,17 @@ pub struct CredentialView {
     pub updated_at: String,
 }
 
+impl Drop for CredentialView {
+    fn drop(&mut self) {
+        // Best-effort zeroization of plaintext copies returned to the frontend.
+        zeroize_string(&mut self.url);
+        zeroize_string(&mut self.username);
+        zeroize_string(&mut self.email);
+        zeroize_string(&mut self.password);
+        zeroize_string(&mut self.notes);
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CredentialInput {
     pub site_name: String,
@@ -58,6 +73,18 @@ pub struct CredentialInput {
     pub category: String,
     pub notes: String,
     pub favorite: bool,
+}
+
+impl Drop for CredentialInput {
+    fn drop(&mut self) {
+        zeroize_string(&mut self.site_name);
+        zeroize_string(&mut self.url);
+        zeroize_string(&mut self.username);
+        zeroize_string(&mut self.email);
+        zeroize_string(&mut self.password);
+        zeroize_string(&mut self.category);
+        zeroize_string(&mut self.notes);
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,6 +134,12 @@ pub struct GeneratedPasswordResult {
     pub strength: PasswordStrength,
 }
 
+impl Drop for GeneratedPasswordResult {
+    fn drop(&mut self) {
+        zeroize_string(&mut self.password);
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecurityFinding {
     pub entry_id: String,
@@ -132,13 +165,21 @@ pub struct SecurityReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EncryptedBackupFile {
+    /// 1 = legacy v1 backup (key derived directly from master password + `salt_b64`),
+    /// 2 = current backup format (independent random backup salt + vault KDF metadata).
     pub format_version: u32,
     pub app: String,
     pub vault_id: String,
     pub exported_at: String,
     pub entry_count: usize,
+    /// KDF parameters applied to the backup encryption key (v2) or master password (v1).
     pub kdf: KdfParams,
+    /// Fresh random salt generated for this backup file.
     pub salt_b64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_kdf: Option<KdfParams>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_salt_b64: Option<String>,
     pub payload_nonce_b64: String,
     pub payload_ciphertext_b64: String,
 }

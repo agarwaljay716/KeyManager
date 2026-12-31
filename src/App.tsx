@@ -83,8 +83,13 @@ export default function App() {
   const [clipboardRemaining, setClipboardRemaining] = useState<number>(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // Incremented whenever the unlocked session changes or is wiped. Async
+  // responses started in an older epoch are discarded so they can never
+  // repopulate vault data after the vault has been locked.
+  const sessionEpochRef = useRef(0);
 
   const addToast = useCallback(
     (type: "success" | "error" | "info", text: string) => {
@@ -110,30 +115,74 @@ export default function App() {
   }, [preferences.theme]);
 
   const wipeSensitiveFrontendState = useCallback(() => {
+    sessionEpochRef.current += 1;
     setCredentials([]);
     setSecurityReport(null);
+    setSecurityLoading(false);
+    setClipboardRemaining(0);
     setSelectedId(null);
     setRevealDetailPw(false);
     setModalOpen(false);
     setEditingEntry(null);
     setDeleteTarget(null);
+    setDeleting(false);
     setSearchQuery("");
+    setSelectedCategory("All");
   }, []);
 
   const loadUnlockedData = useCallback(async () => {
+    const epoch = sessionEpochRef.current;
     try {
       const [list, report, nextStatus] = await Promise.all([
         api.listCredentials(),
         api.analyzeSecurity(),
         api.getVaultStatus(),
       ]);
+      if (sessionEpochRef.current !== epoch) return;
+      if (!nextStatus.unlocked) {
+        // Backend reports locked state (e.g. auto-lock raced this request).
+        wipeSensitiveFrontendState();
+        setStatus(nextStatus);
+        return;
+      }
       setCredentials(list);
       setSecurityReport(report);
       setStatus(nextStatus);
     } catch (err) {
-      addToast("error", formatError(err));
+      if (sessionEpochRef.current === epoch) {
+        addToast("error", formatError(err));
+      }
+    }
+  }, [addToast, wipeSensitiveFrontendState]);
+
+  const refreshSecurity = useCallback(async () => {
+    const epoch = sessionEpochRef.current;
+    setSecurityLoading(true);
+    try {
+      const report = await api.analyzeSecurity();
+      if (sessionEpochRef.current === epoch) {
+        setSecurityReport(report);
+      }
+    } catch (err) {
+      if (sessionEpochRef.current === epoch) {
+        addToast("error", formatError(err));
+      }
+    } finally {
+      if (sessionEpochRef.current === epoch) {
+        setSecurityLoading(false);
+      }
     }
   }, [addToast]);
+
+  const beginUnlockedSession = useCallback(
+    (next: VaultStatus) => {
+      sessionEpochRef.current += 1;
+      setStatus(next);
+      setActiveNav("dashboard");
+      void loadUnlockedData();
+    },
+    [loadUnlockedData]
+  );
 
   // Initial bootstrap
   useEffect(() => {
@@ -222,6 +271,7 @@ export default function App() {
         }
         if (modalOpen) {
           setModalOpen(false);
+          setEditingEntry(null);
           return;
         }
         if (selectedId) {
@@ -302,19 +352,27 @@ export default function App() {
   );
 
   const handleToggleFavorite = async (id: string) => {
+    const epoch = sessionEpochRef.current;
     try {
       const updated = await api.toggleFavorite(id);
+      if (sessionEpochRef.current !== epoch) return;
       setCredentials((prev) => prev.map((c) => (c.id === id ? updated : c)));
     } catch (err) {
-      addToast("error", formatError(err));
+      if (sessionEpochRef.current === epoch) {
+        addToast("error", formatError(err));
+      }
     }
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    const targetId = deleteTarget.id;
+    const epoch = sessionEpochRef.current;
+    setDeleting(true);
     try {
-      await api.deleteCredential(deleteTarget.id);
-      if (selectedId === deleteTarget.id) {
+      await api.deleteCredential(targetId);
+      if (sessionEpochRef.current !== epoch) return;
+      if (selectedId === targetId) {
         setSelectedId(null);
         setRevealDetailPw(false);
       }
@@ -322,7 +380,11 @@ export default function App() {
       addToast("success", "Credential deleted.");
       await loadUnlockedData();
     } catch (err) {
-      addToast("error", formatError(err));
+      if (sessionEpochRef.current === epoch) {
+        addToast("error", formatError(err));
+      }
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -330,15 +392,19 @@ export default function App() {
     entryId: string,
     field: "password" | "username" | "email"
   ) => {
+    const epoch = sessionEpochRef.current;
     try {
       const timeout = await api.copySensitiveToClipboard(entryId, field);
+      if (sessionEpochRef.current !== epoch) return;
       setClipboardRemaining(timeout);
       addToast(
         "success",
         `${field[0].toUpperCase() + field.slice(1)} copied. Auto-clears in ${timeout}s.`
       );
     } catch (err) {
-      addToast("error", formatError(err));
+      if (sessionEpochRef.current === epoch) {
+        addToast("error", formatError(err));
+      }
     }
   };
 
@@ -380,7 +446,7 @@ export default function App() {
 
   if (!status) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-screen items-center justify-center" role="status">
         <div className="text-sm text-[var(--text-secondary)]">
           Loading KeyManager...
         </div>
@@ -399,11 +465,7 @@ export default function App() {
       {!status.unlocked ? (
         <OnboardingScreens
           status={status}
-          onUnlocked={(next) => {
-            setStatus(next);
-            setActiveNav("dashboard");
-            loadUnlockedData();
-          }}
+          onUnlocked={beginUnlockedSession}
           onToast={addToast}
         />
       ) : (
@@ -445,14 +507,11 @@ export default function App() {
                       <button
                         key={item.id}
                         type="button"
+                        aria-current={active ? "page" : undefined}
                         onClick={() => {
                           setActiveNav(item.id);
                           if (item.id === "security") {
-                            setSecurityLoading(true);
-                            api
-                              .analyzeSecurity()
-                              .then(setSecurityReport)
-                              .finally(() => setSecurityLoading(false));
+                            void refreshSecurity();
                           }
                         }}
                         className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-xs font-medium transition ${
@@ -502,7 +561,8 @@ export default function App() {
                 <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                 <input
                   ref={searchInputRef}
-                  type="text"
+                  type="search"
+                  aria-label="Search vault"
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
@@ -529,7 +589,11 @@ export default function App() {
                 {clipboardRemaining > 0 && (
                   <button
                     type="button"
-                    onClick={() => api.clearClipboardNow()}
+                    onClick={() => {
+                      api.clearClipboardNow().catch((err) => {
+                        addToast("error", formatError(err));
+                      });
+                    }}
                     title="Click to clear guarded clipboard immediately"
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-400"
                   >
@@ -624,7 +688,10 @@ export default function App() {
 
                     <button
                       type="button"
-                      onClick={() => setActiveNav("security")}
+                      onClick={() => {
+                        setActiveNav("security");
+                        void refreshSecurity();
+                      }}
                       className="km-surface cursor-pointer rounded-2xl p-5 text-left transition hover:border-blue-500/40"
                     >
                       <div className="text-xs font-medium text-[var(--text-secondary)]">
@@ -1007,6 +1074,7 @@ export default function App() {
                                   onClick={() =>
                                     handleCopyField(selectedEntry.id, "username")
                                   }
+                                  aria-label="Copy username"
                                   className="cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                                 >
                                   <Copy className="h-4 w-4" />
@@ -1029,6 +1097,7 @@ export default function App() {
                                   onClick={() =>
                                     handleCopyField(selectedEntry.id, "email")
                                   }
+                                  aria-label="Copy email"
                                   className="cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                                 >
                                   <Copy className="h-4 w-4" />
@@ -1145,12 +1214,7 @@ export default function App() {
                   report={securityReport}
                   loading={securityLoading}
                   onRefresh={() => {
-                    setSecurityLoading(true);
-                    api
-                      .analyzeSecurity()
-                      .then(setSecurityReport)
-                      .catch((err) => addToast("error", formatError(err)))
-                      .finally(() => setSecurityLoading(false));
+                    void refreshSecurity();
                   }}
                   onOpenEntry={(entryId) => {
                     setActiveNav("all");
@@ -1164,8 +1228,9 @@ export default function App() {
                 <BackupRestoreView
                   status={status}
                   onRestored={(next) => {
+                    sessionEpochRef.current += 1;
                     setStatus(next);
-                    loadUnlockedData();
+                    void loadUnlockedData();
                   }}
                   onToast={addToast}
                 />
@@ -1188,13 +1253,18 @@ export default function App() {
       <CredentialModal
         open={modalOpen}
         editing={editingEntry}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingEntry(null);
+        }}
         onSaved={async (saved, isEdit) => {
+          const epoch = sessionEpochRef.current;
           addToast(
             "success",
             isEdit ? "Credential updated." : "Credential encrypted and saved."
           );
           await loadUnlockedData();
+          if (sessionEpochRef.current !== epoch) return;
           setSelectedId(saved.id);
           if (!isCredentialListView) {
             setActiveNav("all");
@@ -1209,9 +1279,12 @@ export default function App() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="delete-dialog-title"
         >
           <div className="km-surface w-full max-w-sm rounded-2xl p-6 shadow-2xl">
-            <h3 className="text-base font-semibold">Delete Credential?</h3>
+            <h3 id="delete-dialog-title" className="text-base font-semibold">
+              Delete Credential?
+            </h3>
             <p className="mt-2 text-xs text-[var(--text-secondary)]">
               Permanently remove <strong>{deleteTarget.site_name}</strong> from
               your encrypted vault? This action cannot be undone.
@@ -1219,17 +1292,20 @@ export default function App() {
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
-                className="km-elevated cursor-pointer rounded-xl px-4 py-2 text-xs font-medium"
+                autoFocus
+                className="km-elevated cursor-pointer rounded-xl px-4 py-2 text-xs font-medium disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={deleting}
                 onClick={handleDeleteConfirm}
-                className="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-500"
+                className="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
               >
-                Delete Entry
+                {deleting ? "Deleting..." : "Delete Entry"}
               </button>
             </div>
           </div>

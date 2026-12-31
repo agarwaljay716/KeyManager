@@ -50,6 +50,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       onToast("error", "Fill in all master password fields.");
       return;
     }
+    if (changingPw) return;
     setChangingPw(true);
     try {
       await api.changeMasterPassword(
@@ -57,9 +58,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         newPassword,
         confirmNewPassword
       );
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmNewPassword("");
       onToast(
         "success",
         "Master password updated and all credentials re-encrypted with a fresh salt."
@@ -67,6 +65,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     } catch (err) {
       onToast("error", formatError(err));
     } finally {
+      // Always clear master password fields after an attempt (success or failure).
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
       setChangingPw(false);
     }
   };
@@ -220,27 +222,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
         <p className="text-xs text-[var(--text-secondary)]">
           Generates a fresh 256-bit salt and atomically re-encrypts all vault
-          entries with fresh AES-256-GCM nonces.
+          entries with fresh AES-256-GCM nonces. If any step fails, the existing
+          vault remains unchanged.
         </p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <input
             type="password"
+            aria-label="Current master password"
+            autoComplete="current-password"
             value={currentPassword}
+            disabled={changingPw}
             onChange={(e) => setCurrentPassword(e.target.value)}
             placeholder="Current master password"
             className="km-input rounded-xl px-3.5 py-2.5 text-sm"
           />
           <input
             type="password"
+            aria-label="New master password"
+            autoComplete="new-password"
             value={newPassword}
+            disabled={changingPw}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="New master password"
             className="km-input rounded-xl px-3.5 py-2.5 text-sm"
           />
           <input
             type="password"
+            aria-label="Confirm new master password"
+            autoComplete="new-password"
             value={confirmNewPassword}
+            disabled={changingPw}
             onChange={(e) => setConfirmNewPassword(e.target.value)}
             placeholder="Confirm new password"
             className="km-input rounded-xl px-3.5 py-2.5 text-sm"

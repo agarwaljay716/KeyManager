@@ -13,10 +13,6 @@ use std::collections::HashSet;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 pub const VAULT_FORMAT_VERSION: u32 = 1;
-/// Backup container format: v2 adds an independent random backup salt and
-/// authenticated metadata (vault id + entry count) bound into AES-GCM AAD.
-pub const BACKUP_FORMAT_VERSION: u32 = 2;
-pub const LEGACY_BACKUP_FORMAT_VERSION: u32 = 1;
 pub const KDF_ALGORITHM_ARGON2ID: &str = "argon2id";
 pub const ARGON2_VERSION_13: u32 = 19;
 
@@ -117,22 +113,6 @@ pub fn derive_key(
             "Master password cannot be empty.",
         ));
     }
-    derive_key_bytes(master_password.as_bytes(), salt, kdf)
-}
-
-/// Derives a 256-bit key from arbitrary secret bytes using Argon2id.
-/// Used both for master-password derivation and for binding backup encryption
-/// keys to an independent random backup salt.
-pub fn derive_key_bytes(
-    secret: &[u8],
-    salt: &[u8],
-    kdf: &KdfParams,
-) -> Result<VaultKey, KeyManagerError> {
-    if secret.is_empty() {
-        return Err(KeyManagerError::validation(
-            "Derivation input cannot be empty.",
-        ));
-    }
     validate_kdf_params(kdf, salt.len())?;
 
     let argon_params = Params::new(
@@ -146,7 +126,7 @@ pub fn derive_key_bytes(
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params);
 
     let mut derived = [0u8; KEY_LEN];
-    let res = argon2.hash_password_into(secret, salt, &mut derived);
+    let res = argon2.hash_password_into(master_password.as_bytes(), salt, &mut derived);
     if res.is_err() {
         derived.zeroize();
         return Err(KeyManagerError::crypto("Key derivation failed."));

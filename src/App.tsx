@@ -1,21 +1,19 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Archive,
   ArrowUpDown,
   CheckCircle2,
-  Clock3,
+  Clock,
   Copy,
   Edit3,
   ExternalLink,
   Eye,
   EyeOff,
   FolderKanban,
-  Globe,
   KeyRound,
   LayoutDashboard,
   Lock,
-  Mail,
   Moon,
   Plus,
   Search,
@@ -26,7 +24,6 @@ import {
   Sun,
   Trash2,
   Unlock,
-  UserRound,
   Wand2,
   X,
 } from "lucide-react";
@@ -37,8 +34,6 @@ import { OnboardingScreens } from "./components/OnboardingScreens";
 import { PasswordGeneratorView } from "./components/PasswordGeneratorView";
 import { SecurityCenterView } from "./components/SecurityCenterView";
 import { SettingsView } from "./components/SettingsView";
-import { BrandMark, ToneTile } from "./components/ui";
-import { formatDateTime } from "./lib/presentation";
 import type {
   AppPreferences,
   CredentialView,
@@ -48,24 +43,17 @@ import type {
   VaultStatus,
 } from "./types";
 
-const NAV_MAIN: { id: NavSection; label: string; icon: React.ReactNode }[] = [
+const NAV_ITEMS: { id: NavSection; label: string; icon: React.ReactNode }[] = [
   { id: "dashboard", label: "Dashboard", icon: <LayoutDashboard className="h-4 w-4" /> },
   { id: "all", label: "All Passwords", icon: <KeyRound className="h-4 w-4" /> },
   { id: "favorites", label: "Favorites", icon: <Star className="h-4 w-4" /> },
   { id: "categories", label: "Categories", icon: <FolderKanban className="h-4 w-4" /> },
-  { id: "recent", label: "Recently Added", icon: <Clock3 className="h-4 w-4" /> },
-];
-
-const NAV_TOOLS: { id: NavSection; label: string; icon: React.ReactNode }[] = [
+  { id: "recent", label: "Recently Added", icon: <Clock className="h-4 w-4" /> },
   { id: "generator", label: "Password Generator", icon: <Wand2 className="h-4 w-4" /> },
   { id: "security", label: "Security Center", icon: <ShieldAlert className="h-4 w-4" /> },
   { id: "backup", label: "Backup & Restore", icon: <Archive className="h-4 w-4" /> },
   { id: "settings", label: "Settings", icon: <Settings className="h-4 w-4" /> },
 ];
-
-function navLabel(id: NavSection): string {
-  return [...NAV_MAIN, ...NAV_TOOLS].find((n) => n.id === id)?.label ?? "Vault";
-}
 
 export default function App() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -95,21 +83,19 @@ export default function App() {
   const [clipboardRemaining, setClipboardRemaining] = useState<number>(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
-  // Incremented whenever the unlocked session changes or is wiped. Async
-  // responses started in an older epoch are discarded so they can never
-  // repopulate vault data after the vault has been locked.
-  const sessionEpochRef = useRef(0);
 
-  const addToast = useCallback((type: "success" | "error" | "info", text: string) => {
-    const id = `${Date.now()}-${Math.random()}`;
-    setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
-  }, []);
+  const addToast = useCallback(
+    (type: "success" | "error" | "info", text: string) => {
+      const id = `${Date.now()}-${Math.random()}`;
+      setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3600);
+    },
+    []
+  );
 
   // Sync theme to document root
   useEffect(() => {
@@ -124,74 +110,30 @@ export default function App() {
   }, [preferences.theme]);
 
   const wipeSensitiveFrontendState = useCallback(() => {
-    sessionEpochRef.current += 1;
     setCredentials([]);
     setSecurityReport(null);
-    setSecurityLoading(false);
-    setClipboardRemaining(0);
     setSelectedId(null);
     setRevealDetailPw(false);
     setModalOpen(false);
     setEditingEntry(null);
     setDeleteTarget(null);
-    setDeleting(false);
     setSearchQuery("");
-    setSelectedCategory("All");
   }, []);
 
   const loadUnlockedData = useCallback(async () => {
-    const epoch = sessionEpochRef.current;
     try {
       const [list, report, nextStatus] = await Promise.all([
         api.listCredentials(),
         api.analyzeSecurity(),
         api.getVaultStatus(),
       ]);
-      if (sessionEpochRef.current !== epoch) return;
-      if (!nextStatus.unlocked) {
-        // Backend reports locked state (e.g. auto-lock raced this request).
-        wipeSensitiveFrontendState();
-        setStatus(nextStatus);
-        return;
-      }
       setCredentials(list);
       setSecurityReport(report);
       setStatus(nextStatus);
     } catch (err) {
-      if (sessionEpochRef.current === epoch) {
-        addToast("error", formatError(err));
-      }
-    }
-  }, [addToast, wipeSensitiveFrontendState]);
-
-  const refreshSecurity = useCallback(async () => {
-    const epoch = sessionEpochRef.current;
-    setSecurityLoading(true);
-    try {
-      const report = await api.analyzeSecurity();
-      if (sessionEpochRef.current === epoch) {
-        setSecurityReport(report);
-      }
-    } catch (err) {
-      if (sessionEpochRef.current === epoch) {
-        addToast("error", formatError(err));
-      }
-    } finally {
-      if (sessionEpochRef.current === epoch) {
-        setSecurityLoading(false);
-      }
+      addToast("error", formatError(err));
     }
   }, [addToast]);
-
-  const beginUnlockedSession = useCallback(
-    (next: VaultStatus) => {
-      sessionEpochRef.current += 1;
-      setStatus(next);
-      setActiveNav("dashboard");
-      void loadUnlockedData();
-    },
-    [loadUnlockedData]
-  );
 
   // Initial bootstrap
   useEffect(() => {
@@ -280,7 +222,6 @@ export default function App() {
         }
         if (modalOpen) {
           setModalOpen(false);
-          setEditingEntry(null);
           return;
         }
         if (selectedId) {
@@ -345,7 +286,9 @@ export default function App() {
 
     if (activeNav !== "recent") {
       list.sort((a, b) => {
-        const cmp = a.site_name.toLowerCase().localeCompare(b.site_name.toLowerCase());
+        const cmp = a.site_name
+          .toLowerCase()
+          .localeCompare(b.site_name.toLowerCase());
         return sortAsc ? cmp : -cmp;
       });
     }
@@ -359,27 +302,19 @@ export default function App() {
   );
 
   const handleToggleFavorite = async (id: string) => {
-    const epoch = sessionEpochRef.current;
     try {
       const updated = await api.toggleFavorite(id);
-      if (sessionEpochRef.current !== epoch) return;
       setCredentials((prev) => prev.map((c) => (c.id === id ? updated : c)));
     } catch (err) {
-      if (sessionEpochRef.current === epoch) {
-        addToast("error", formatError(err));
-      }
+      addToast("error", formatError(err));
     }
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget || deleting) return;
-    const targetId = deleteTarget.id;
-    const epoch = sessionEpochRef.current;
-    setDeleting(true);
+    if (!deleteTarget) return;
     try {
-      await api.deleteCredential(targetId);
-      if (sessionEpochRef.current !== epoch) return;
-      if (selectedId === targetId) {
+      await api.deleteCredential(deleteTarget.id);
+      if (selectedId === deleteTarget.id) {
         setSelectedId(null);
         setRevealDetailPw(false);
       }
@@ -387,28 +322,23 @@ export default function App() {
       addToast("success", "Credential deleted.");
       await loadUnlockedData();
     } catch (err) {
-      if (sessionEpochRef.current === epoch) {
-        addToast("error", formatError(err));
-      }
-    } finally {
-      setDeleting(false);
+      addToast("error", formatError(err));
     }
   };
 
-  const handleCopyField = async (entryId: string, field: "password" | "username" | "email") => {
-    const epoch = sessionEpochRef.current;
+  const handleCopyField = async (
+    entryId: string,
+    field: "password" | "username" | "email"
+  ) => {
     try {
       const timeout = await api.copySensitiveToClipboard(entryId, field);
-      if (sessionEpochRef.current !== epoch) return;
       setClipboardRemaining(timeout);
       addToast(
         "success",
         `${field[0].toUpperCase() + field.slice(1)} copied. Auto-clears in ${timeout}s.`
       );
     } catch (err) {
-      if (sessionEpochRef.current === epoch) {
-        addToast("error", formatError(err));
-      }
+      addToast("error", formatError(err));
     }
   };
 
@@ -421,7 +351,8 @@ export default function App() {
   };
 
   const handleToggleThemeQuick = async () => {
-    const nextTheme: "dark" | "light" = preferences.theme === "dark" ? "light" : "dark";
+    const nextTheme: "dark" | "light" =
+      preferences.theme === "dark" ? "light" : "dark";
     try {
       const saved = await api.updatePreferences({
         ...preferences,
@@ -435,13 +366,13 @@ export default function App() {
 
   if (bootError) {
     return (
-      <div className="km-lock-bg flex h-screen items-center justify-center p-6">
-        <div className="km-card max-w-md rounded-2xl p-8 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-danger-soft text-danger">
-            <ShieldAlert className="h-7 w-7" />
-          </div>
-          <h1 className="font-display text-lg font-semibold text-primary">Vault Initialization Error</h1>
-          <p className="mt-2 text-sm leading-relaxed text-secondary">{bootError}</p>
+      <div className="flex h-screen items-center justify-center p-6">
+        <div className="km-surface max-w-md rounded-2xl p-6 text-center">
+          <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-red-400" />
+          <h1 className="text-lg font-semibold">Vault Initialization Error</h1>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">
+            {bootError}
+          </p>
         </div>
       </div>
     );
@@ -449,10 +380,8 @@ export default function App() {
 
   if (!status) {
     return (
-      <div className="km-lock-bg flex h-screen flex-col items-center justify-center gap-5" role="status">
-        <BrandMark size="xl" className="opacity-90" />
-        <div className="flex items-center gap-2.5 text-sm text-secondary">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
+      <div className="flex h-screen items-center justify-center">
+        <div className="text-sm text-[var(--text-secondary)]">
           Loading KeyManager...
         </div>
       </div>
@@ -465,161 +394,146 @@ export default function App() {
     activeNav === "categories" ||
     activeNav === "recent";
 
-  const navItems = (items: { id: NavSection; label: string; icon: React.ReactNode }[]) =>
-    items.map((item) => {
-      const active = activeNav === item.id;
-      return (
-        <button
-          key={item.id}
-          type="button"
-          aria-label={item.label}
-          aria-current={active ? "page" : undefined}
-          onClick={() => {
-            setActiveNav(item.id);
-            if (item.id === "security") {
-              void refreshSecurity();
-            }
-          }}
-          className="km-nav-item"
-        >
-          <span className="flex h-4 w-4 shrink-0 items-center justify-center">{item.icon}</span>
-          <span className="flex-1 truncate">{item.label}</span>
-          {item.id === "security" && securityReport && securityReport.attention_count > 0 && (
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                active ? "bg-accent/20 text-accent-strong" : "bg-warning-soft text-warning"
-              }`}
-            >
-              {securityReport.attention_count}
-            </span>
-          )}
-          {item.id === "all" && (
-            <span className="font-mono text-[10px] text-faint">{credentials.length}</span>
-          )}
-        </button>
-      );
-    });
-
-  const recent = [...credentials].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
-  const favoriteCount = credentials.filter((c) => c.favorite).length;
-
   return (
     <>
       {!status.unlocked ? (
-        <OnboardingScreens status={status} onUnlocked={beginUnlockedSession} onToast={addToast} />
+        <OnboardingScreens
+          status={status}
+          onUnlocked={(next) => {
+            setStatus(next);
+            setActiveNav("dashboard");
+            loadUnlockedData();
+          }}
+          onToast={addToast}
+        />
       ) : (
         <div className="flex h-screen w-screen overflow-hidden">
           {/* Sidebar */}
-          <aside className="km-sidebar flex w-[260px] shrink-0 flex-col">
-            <div className="flex items-center gap-3 border-b border-line px-5 py-[18px]">
-              <BrandMark size="md" />
-              <div className="min-w-0">
-                <div className="font-display text-[15px] font-bold tracking-tight text-primary">
-                  KeyManager
+          <aside className="km-surface flex w-64 shrink-0 flex-col justify-between border-r">
+            <div>
+              <div className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+                <img
+                  src="/logo.png"
+                  alt="KeyManager"
+                  className="h-9 w-9 rounded-xl border border-blue-500/30 object-cover"
+                />
+                <div>
+                  <div className="text-sm font-bold tracking-tight">
+                    KeyManager
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    v{status.app_version} · Offline
+                  </div>
                 </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-medium tracking-[0.14em] text-faint uppercase">
-                  <span className="inline-block h-1 w-1 rounded-full bg-accent" aria-hidden="true" />
-                  Digital Vault
+              </div>
+
+              <div className="px-3 py-3">
+                <div className="mb-3 flex items-center justify-between rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-400">
+                    <Unlock className="h-3.5 w-3.5" />
+                    Vault Unlocked
+                  </span>
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    {credentials.length} items
+                  </span>
                 </div>
+
+                <nav className="space-y-1" aria-label="Primary Navigation">
+                  {NAV_ITEMS.map((item) => {
+                    const active = activeNav === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveNav(item.id);
+                          if (item.id === "security") {
+                            setSecurityLoading(true);
+                            api
+                              .analyzeSecurity()
+                              .then(setSecurityReport)
+                              .finally(() => setSecurityLoading(false));
+                          }
+                        }}
+                        className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-xs font-medium transition ${
+                          active
+                            ? "bg-blue-600 text-white shadow-sm"
+                            : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          {item.icon}
+                          {item.label}
+                        </span>
+                        {item.id === "security" &&
+                          securityReport &&
+                          securityReport.attention_count > 0 && (
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                active
+                                  ? "bg-white/20 text-white"
+                                  : "bg-amber-500/20 text-amber-400"
+                              }`}
+                            >
+                              {securityReport.attention_count}
+                            </span>
+                          )}
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-3 py-4">
-              <div className="mb-4 flex items-center justify-between rounded-xl border border-accent-border/60 bg-accent-soft/60 px-3 py-2.5">
-                <span className="inline-flex items-center gap-2 text-xs font-semibold text-accent-strong">
-                  <span className="km-pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-                  <Unlock className="h-3.5 w-3.5" />
-                  Vault Unlocked
-                </span>
-                <span className="font-mono text-[10px] text-secondary">{credentials.length} items</span>
+            <div className="border-t border-[var(--border-subtle)] p-3 text-[11px] text-[var(--text-muted)]">
+              <div className="flex items-center justify-between">
+                <span>Argon2id + AES-256-GCM</span>
+                <span className="font-mono">v{status.format_version ?? 1}</span>
               </div>
-
-              <p className="km-eyebrow mb-2 px-3">Vault</p>
-              <nav className="space-y-0.5" aria-label="Primary Navigation">
-                {navItems(NAV_MAIN)}
-              </nav>
-
-              <p className="km-eyebrow mt-6 mb-2 px-3">Tools</p>
-              <nav className="space-y-0.5" aria-label="Tools">
-                {navItems(NAV_TOOLS)}
-              </nav>
-            </div>
-
-            <div className="border-t border-line px-4 py-3.5">
-              <div className="flex items-center justify-between text-[11px] text-secondary">
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-accent-strong" />
-                  Argon2id + AES-256-GCM
-                </span>
-                <span className="font-mono text-[10px] text-faint">v{status.format_version ?? 1}</span>
-              </div>
-              <div className="mt-2 flex items-center gap-1.5 text-[10px] text-faint">
-                <kbd className="km-kbd">Ctrl</kbd><kbd className="km-kbd">K</kbd>
-                <span className="mx-1">Â·</span>
-                <kbd className="km-kbd">Ctrl</kbd><kbd className="km-kbd">N</kbd>
-                <span className="mx-1">Â·</span>
-                <kbd className="km-kbd">Ctrl</kbd><kbd className="km-kbd">L</kbd>
-              </div>
+              <div className="mt-1">Shortcuts: Ctrl+K, Ctrl+N, Ctrl+L</div>
             </div>
           </aside>
 
           {/* Main Workspace */}
           <div className="flex min-w-0 flex-1 flex-col">
             {/* Top Header */}
-            <header className="km-topbar flex items-center justify-between gap-4 px-6 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-3">
-                  <h1 className="font-display text-[15px] font-semibold tracking-tight text-primary">
-                    {navLabel(activeNav)}
-                  </h1>
-                  <span className="hidden items-center gap-1.5 rounded-full border border-line bg-elevated px-2.5 py-1 text-[10px] font-medium text-secondary sm:inline-flex">
-                    <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-                    Local vault
-                  </span>
-                </div>
+            <header className="km-surface flex items-center justify-between gap-3 border-b px-6 py-3.5">
+              <div className="relative max-w-md flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    if (!isCredentialListView && e.target.value.trim()) {
+                      setActiveNav("all");
+                    }
+                  }}
+                  placeholder="Search vault (Ctrl+K)..."
+                  className="km-input w-full rounded-xl py-2 pr-8 pl-10 text-xs"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2.5">
-                <div className="relative w-full max-w-[220px] sm:max-w-[340px]">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-faint" />
-                  <input
-                    ref={searchInputRef}
-                    type="search"
-                    aria-label="Search vault"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value);
-                      if (!isCredentialListView && e.target.value.trim()) {
-                        setActiveNav("all");
-                      }
-                    }}
-                    placeholder="Search vault (Ctrl+K)..."
-                    className="km-input h-9 w-full rounded-xl py-2 pr-8 pl-9 text-xs"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery("")}
-                      aria-label="Clear search"
-                      className="km-icon-btn absolute top-1/2 right-1.5 -translate-y-1/2 !p-1"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-
                 {clipboardRemaining > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      api.clearClipboardNow().catch((err) => {
-                        addToast("error", formatError(err));
-                      });
-                    }}
+                    onClick={() => api.clearClipboardNow()}
                     title="Click to clear guarded clipboard immediately"
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-warning-border bg-warning-soft px-3 py-2 text-xs font-medium text-warning"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-400"
                   >
-                    <Clock3 className="h-3.5 w-3.5" />
+                    <Clock className="h-3.5 w-3.5" />
                     Clipboard clears in {clipboardRemaining}s
                   </button>
                 )}
@@ -628,27 +542,32 @@ export default function App() {
                   type="button"
                   onClick={handleToggleThemeQuick}
                   aria-label="Toggle theme"
-                  className="km-btn km-btn-secondary km-btn-icon"
-                  title={preferences.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                  className="km-elevated cursor-pointer rounded-xl p-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
-                  {preferences.theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                  {preferences.theme === "dark" ? (
+                    <Sun className="h-4 w-4" />
+                  ) : (
+                    <Moon className="h-4 w-4" />
+                  )}
                 </button>
 
                 <button
                   type="button"
-                  aria-label="Add Password"
                   onClick={() => {
                     setEditingEntry(null);
                     setModalOpen(true);
                   }}
-                  className="km-btn km-btn-primary"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-blue-500"
                 >
                   <Plus className="h-4 w-4" />
-                  <span className="hidden sm:inline">Add Password</span>
-                  <span className="sm:hidden">Add</span>
+                  Add Password
                 </button>
 
-                <button type="button" onClick={handleLockVault} className="km-btn km-btn-secondary">
+                <button
+                  type="button"
+                  onClick={handleLockVault}
+                  className="km-elevated inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-red-500/40 hover:text-red-400"
+                >
                   <Lock className="h-3.5 w-3.5" />
                   Lock Vault
                 </button>
@@ -658,289 +577,217 @@ export default function App() {
             {/* Content Area */}
             <main className="flex-1 overflow-y-auto p-6">
               {activeNav === "dashboard" && (
-                <div className="km-page mx-auto max-w-6xl space-y-6">
-                  <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="mx-auto max-w-5xl space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="km-eyebrow mb-2">Overview</p>
-                      <h2 className="km-page-title">Vault Overview</h2>
-                      <p className="mt-1.5 text-sm text-secondary">
-                        Your encrypted vault is active on this Windows device. Everything stays local.
+                      <h2 className="text-2xl font-bold tracking-tight">
+                        Vault Overview
+                      </h2>
+                      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                        Offline encrypted storage active on this Windows device.
                       </p>
-                    </div>
-                    <div className="inline-flex items-center gap-2 rounded-full border border-accent-border/60 bg-accent-soft/50 px-3.5 py-2 text-xs font-medium text-accent-strong">
-                      <ShieldCheck className="h-4 w-4" />
-                      Protected by Argon2id + AES-256-GCM
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <button
                       type="button"
                       onClick={() => setActiveNav("all")}
-                      className="km-card km-card-hover cursor-pointer p-5 text-left"
+                      className="km-surface cursor-pointer rounded-2xl p-5 text-left transition hover:border-blue-500/40"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-xs font-medium text-secondary">Total Credentials</p>
-                          <p className="mt-2 font-display text-3xl font-bold tracking-tight text-primary">
-                            {credentials.length}
-                          </p>
-                          <p className="mt-2 text-xs font-medium text-accent-strong">View all entries â†’</p>
-                        </div>
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-strong">
-                          <KeyRound className="h-5 w-5" />
-                        </div>
+                      <div className="text-xs font-medium text-[var(--text-secondary)]">
+                        Total Credentials
+                      </div>
+                      <div className="mt-2 text-3xl font-bold">
+                        {credentials.length}
+                      </div>
+                      <div className="mt-1 text-xs text-blue-400">
+                        View all entries →
                       </div>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setActiveNav("favorites")}
-                      className="km-card km-card-hover cursor-pointer p-5 text-left"
+                      className="km-surface cursor-pointer rounded-2xl p-5 text-left transition hover:border-blue-500/40"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-xs font-medium text-secondary">Favorites</p>
-                          <p className="mt-2 font-display text-3xl font-bold tracking-tight text-primary">
-                            {favoriteCount}
-                          </p>
-                          <p className="mt-2 text-xs text-faint">Pinned for quick access</p>
-                        </div>
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-warning-soft text-warning">
-                          <Star className="h-5 w-5" />
-                        </div>
+                      <div className="text-xs font-medium text-[var(--text-secondary)]">
+                        Favorites
+                      </div>
+                      <div className="mt-2 text-3xl font-bold text-amber-400">
+                        {credentials.filter((c) => c.favorite).length}
+                      </div>
+                      <div className="mt-1 text-xs text-[var(--text-muted)]">
+                        Pinned quick access
                       </div>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveNav("security");
-                        void refreshSecurity();
-                      }}
-                      className="km-card km-card-hover cursor-pointer p-5 text-left"
+                      onClick={() => setActiveNav("security")}
+                      className="km-surface cursor-pointer rounded-2xl p-5 text-left transition hover:border-blue-500/40"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-xs font-medium text-secondary">Security Score</p>
-                          <p className="mt-2 font-display text-3xl font-bold tracking-tight text-primary">
-                            {securityReport?.security_score ?? 100}
-                            <span className="ml-1 text-base font-semibold text-faint">/100</span>
-                          </p>
-                          <p className="mt-2 text-xs text-faint">
-                            {securityReport?.attention_count ?? 0} entries need attention
-                          </p>
-                        </div>
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-info-soft text-info">
-                          <ShieldCheck className="h-5 w-5" />
-                        </div>
+                      <div className="text-xs font-medium text-[var(--text-secondary)]">
+                        Security Score
+                      </div>
+                      <div className="mt-2 text-3xl font-bold text-emerald-400">
+                        {securityReport?.security_score ?? 100}%
+                      </div>
+                      <div className="mt-1 text-xs text-[var(--text-muted)]">
+                        {securityReport?.attention_count ?? 0} entries need
+                        attention
                       </div>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setActiveNav("categories")}
-                      className="km-card km-card-hover cursor-pointer p-5 text-left"
+                      className="km-surface cursor-pointer rounded-2xl p-5 text-left transition hover:border-blue-500/40"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-xs font-medium text-secondary">Categories</p>
-                          <p className="mt-2 font-display text-3xl font-bold tracking-tight text-primary">
-                            {categories.length}
-                          </p>
-                          <p className="mt-2 text-xs text-faint">Organized credential groups</p>
-                        </div>
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-elevated text-secondary ring-1 ring-line">
-                          <FolderKanban className="h-5 w-5" />
-                        </div>
+                      <div className="text-xs font-medium text-[var(--text-secondary)]">
+                        Categories
+                      </div>
+                      <div className="mt-2 text-3xl font-bold">
+                        {categories.length}
+                      </div>
+                      <div className="mt-1 text-xs text-[var(--text-muted)]">
+                        Organized groups
                       </div>
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                    <div className="km-card p-6 xl:col-span-7">
-                      <div className="mb-5 flex items-center justify-between gap-3">
-                        <div>
-                          <h3 className="km-card-title">Recently Added</h3>
-                          <p className="mt-1 text-xs text-secondary">Latest credentials saved to your vault.</p>
-                        </div>
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                    <div className="km-surface rounded-2xl p-6">
+                      <div className="mb-4 flex items-center justify-between">
+                        <h3 className="text-base font-semibold">
+                          Recently Added
+                        </h3>
                         <button
                           type="button"
                           onClick={() => setActiveNav("recent")}
-                          className="cursor-pointer text-xs font-semibold text-accent-strong hover:underline"
+                          className="cursor-pointer text-xs font-medium text-blue-400 hover:underline"
                         >
                           See all
                         </button>
                       </div>
-
                       {credentials.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-elevated/40 px-6 py-12 text-center">
-                          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong">
-                            <KeyRound className="h-7 w-7" />
-                          </div>
-                          <p className="text-sm font-semibold text-primary">Your vault is ready</p>
-                          <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-secondary">
-                            No credentials saved yet. Add your first password and it will be encrypted locally with AES-256-GCM.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingEntry(null);
-                              setModalOpen(true);
-                            }}
-                            className="km-btn km-btn-primary mt-5"
-                          >
-                            <Plus className="h-4 w-4" />
-                            Add Password
-                          </button>
+                        <div className="km-elevated rounded-xl py-8 text-center text-xs text-[var(--text-secondary)]">
+                          No credentials saved yet. Click{" "}
+                          <strong>Add Password</strong> to encrypt your first
+                          entry.
                         </div>
                       ) : (
-                        <div className="space-y-2">
-                          {recent.map((entry) => (
-                            <div
-                              key={entry.id}
-                              className="group flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 transition hover:border-line hover:bg-elevated/70"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveNav("all");
-                                  setSelectedId(entry.id);
-                                  setRevealDetailPw(false);
-                                }}
-                                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                        <div className="space-y-2.5">
+                          {[...credentials]
+                            .sort((a, b) =>
+                              b.created_at.localeCompare(a.created_at)
+                            )
+                            .slice(0, 5)
+                            .map((entry) => (
+                              <div
+                                key={entry.id}
+                                className="km-elevated flex items-center justify-between rounded-xl px-4 py-3"
                               >
-                                <ToneTile category={entry.category} />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-2">
-                                    <span className="truncate text-sm font-semibold text-primary">
-                                      {entry.site_name}
-                                    </span>
-                                    {entry.favorite && (
-                                      <Star className="h-3 w-3 shrink-0 fill-warning text-warning" />
-                                    )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveNav("all");
+                                    setSelectedId(entry.id);
+                                    setRevealDetailPw(false);
+                                  }}
+                                  className="min-w-0 flex-1 cursor-pointer text-left"
+                                >
+                                  <div className="truncate text-sm font-semibold">
+                                    {entry.site_name}
                                   </div>
-                                  <div className="truncate text-xs text-secondary">
+                                  <div className="truncate text-xs text-[var(--text-secondary)]">
                                     {entry.username || entry.email || "No username"}
                                   </div>
-                                </div>
-                              </button>
-                              <span className="hidden shrink-0 text-[11px] text-faint lg:block">
-                                {entry.category}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyField(entry.id, "password")}
-                                className="km-btn km-btn-secondary km-btn-sm shrink-0 opacity-80 group-hover:opacity-100"
-                              >
-                                <Copy className="h-3.5 w-3.5" />
-                                Copy
-                              </button>
-                            </div>
-                          ))}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCopyField(entry.id, "password")
+                                  }
+                                  className="km-surface inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:border-blue-500/40"
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                  Copy
+                                </button>
+                              </div>
+                            ))}
                         </div>
                       )}
                     </div>
 
-                    <div className="km-card flex flex-col p-6 xl:col-span-5">
+                    <div className="km-surface flex flex-col justify-between rounded-2xl p-6">
                       <div>
-                        <h3 className="km-card-title">Quick Actions</h3>
-                        <p className="mt-1 text-xs text-secondary">Common vault actions, one click away.</p>
-                      </div>
-
-                      <div className="mt-5 space-y-2.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingEntry(null);
-                            setModalOpen(true);
-                          }}
-                          className="group flex w-full cursor-pointer items-center gap-4 rounded-xl border border-line bg-elevated/40 px-4 py-3.5 text-left transition hover:border-accent-border hover:bg-accent-soft/40"
-                        >
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-strong">
-                            <Plus className="h-5 w-5" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-primary">Add a new password</div>
-                            <div className="text-xs text-secondary">Encrypt and store a credential</div>
-                          </div>
-                          <span className="text-xs text-faint">Ctrl+N</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setActiveNav("generator")}
-                          className="group flex w-full cursor-pointer items-center gap-4 rounded-xl border border-line bg-elevated/40 px-4 py-3.5 text-left transition hover:border-line-strong hover:bg-hover"
-                        >
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-info-soft text-info">
-                            <Wand2 className="h-5 w-5" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-primary">Generate a strong password</div>
-                            <div className="text-xs text-secondary">Cryptographic, locally generated</div>
-                          </div>
-                          <span className="text-xs text-faint">Ctrl+G</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setActiveNav("backup")}
-                          className="group flex w-full cursor-pointer items-center gap-4 rounded-xl border border-line bg-elevated/40 px-4 py-3.5 text-left transition hover:border-line-strong hover:bg-hover"
-                        >
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-elevated text-secondary ring-1 ring-line">
-                            <Archive className="h-5 w-5" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-primary">Create encrypted backup</div>
-                            <div className="text-xs text-secondary">Export a verified .kmbak file</div>
-                          </div>
-                          <span className="text-xs text-faint">AES-256-GCM</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveNav("security");
-                            void refreshSecurity();
-                          }}
-                          className="group flex w-full cursor-pointer items-center gap-4 rounded-xl border border-line bg-elevated/40 px-4 py-3.5 text-left transition hover:border-line-strong hover:bg-hover"
-                        >
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-strong">
-                            <ShieldCheck className="h-5 w-5" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-primary">Run a security check</div>
-                            <div className="text-xs text-secondary">Review weak, reused, or missing data</div>
-                          </div>
-                          <span className="text-xs text-faint">Local only</span>
-                        </button>
-                      </div>
-
-                      <div className="mt-auto pt-5">
-                        <div className="rounded-xl border border-line bg-muted/30 px-4 py-3">
-                          <div className="flex items-center gap-2 text-xs font-medium text-secondary">
-                            <Lock className="h-3.5 w-3.5 text-accent-strong" />
-                            Vault locks automatically after {preferences.auto_lock_minutes} min of inactivity.
-                          </div>
+                        <h3 className="text-base font-semibold">
+                          Quick Security Actions
+                        </h3>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          Keep your offline vault resilient and backed up.
+                        </p>
+                        <div className="mt-4 space-y-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setActiveNav("generator")}
+                            className="km-elevated flex w-full cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-left text-sm hover:border-blue-500/40"
+                          >
+                            <span className="flex items-center gap-2.5 font-medium">
+                              <Wand2 className="h-4 w-4 text-blue-400" />
+                              Generate Cryptographic Password
+                            </span>
+                            <span className="text-xs text-[var(--text-muted)]">
+                              Ctrl+G
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveNav("backup")}
+                            className="km-elevated flex w-full cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-left text-sm hover:border-blue-500/40"
+                          >
+                            <span className="flex items-center gap-2.5 font-medium">
+                              <Archive className="h-4 w-4 text-blue-400" />
+                              Export Encrypted .kmbak Backup
+                            </span>
+                            <span className="text-xs text-[var(--text-muted)]">
+                              AES-256-GCM
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveNav("security")}
+                            className="km-elevated flex w-full cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-left text-sm hover:border-blue-500/40"
+                          >
+                            <span className="flex items-center gap-2.5 font-medium">
+                              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                              Inspect Weak & Reused Passwords
+                            </span>
+                            <span className="text-xs text-[var(--text-muted)]">
+                              Local Scan
+                            </span>
+                          </button>
                         </div>
                       </div>
                     </div>
                   </div>
                 </div>
               )}
+
               {isCredentialListView && (
-                <div className="km-page mx-auto flex h-full max-w-6xl flex-col gap-4">
-                  <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="mx-auto flex h-full max-w-6xl flex-col gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="km-eyebrow mb-2">Vault</p>
-                      <h2 className="km-page-title">
+                      <h2 className="text-2xl font-bold tracking-tight">
                         {activeNav === "all" && "All Passwords"}
                         {activeNav === "favorites" && "Favorites"}
                         {activeNav === "categories" && "Categories"}
                         {activeNav === "recent" && "Recently Added"}
                       </h2>
-                      <p className="mt-1.5 text-xs text-secondary">
-                        Showing {filteredCredentials.length} of {credentials.length} encrypted entries
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Showing {filteredCredentials.length} of{" "}
+                        {credentials.length} encrypted entries
                       </p>
                     </div>
 
@@ -949,8 +796,7 @@ export default function App() {
                         <select
                           value={selectedCategory}
                           onChange={(e) => setSelectedCategory(e.target.value)}
-                          className="km-input h-9 w-auto rounded-xl px-3 py-2 text-xs"
-                          aria-label="Filter by category"
+                          className="km-input rounded-xl px-3 py-2 text-xs"
                         >
                           <option value="All">All Categories</option>
                           {categories.map(([cat, count]) => (
@@ -964,7 +810,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setSortAsc((v) => !v)}
-                          className="km-btn km-btn-secondary km-btn-sm"
+                          className="km-surface inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium hover:border-blue-500/40"
                         >
                           <ArrowUpDown className="h-3.5 w-3.5" />
                           {sortAsc ? "A → Z" : "Z → A"}
@@ -978,8 +824,11 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setSelectedCategory("All")}
-                        data-active={selectedCategory === "All"}
-                        className="km-chip"
+                        className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition ${
+                          selectedCategory === "All"
+                            ? "bg-blue-600 text-white"
+                            : "km-surface text-[var(--text-secondary)]"
+                        }`}
                       >
                         All ({credentials.length})
                       </button>
@@ -988,8 +837,11 @@ export default function App() {
                           key={cat}
                           type="button"
                           onClick={() => setSelectedCategory(cat)}
-                          data-active={selectedCategory === cat}
-                          className="km-chip"
+                          className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition ${
+                            selectedCategory === cat
+                              ? "bg-blue-600 text-white"
+                              : "km-surface text-[var(--text-secondary)]"
+                          }`}
                         >
                           {cat} ({count})
                         </button>
@@ -997,16 +849,16 @@ export default function App() {
                     </div>
                   )}
 
-                  <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 xl:grid-cols-12">
+                  <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-12">
                     {/* Credential List */}
-                    <div className="km-card min-h-[320px] overflow-y-auto p-2 xl:col-span-7">
+                    <div className="km-surface overflow-y-auto rounded-2xl p-3 lg:col-span-7">
                       {filteredCredentials.length === 0 ? (
-                        <div className="flex h-full min-h-[280px] flex-col items-center justify-center p-8 text-center">
-                          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-muted text-faint">
-                            <KeyRound className="h-7 w-7" />
+                        <div className="flex h-full min-h-[260px] flex-col items-center justify-center p-6 text-center">
+                          <KeyRound className="mb-3 h-10 w-10 text-[var(--text-muted)]" />
+                          <div className="text-sm font-semibold">
+                            No matching credentials
                           </div>
-                          <p className="text-sm font-semibold text-primary">No matching credentials</p>
-                          <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-secondary">
+                          <p className="mt-1 text-xs text-[var(--text-secondary)]">
                             {searchQuery
                               ? "Try clearing your search filter."
                               : "Add a credential to store it securely in your encrypted vault."}
@@ -1017,14 +869,14 @@ export default function App() {
                               setEditingEntry(null);
                               setModalOpen(true);
                             }}
-                            className="km-btn km-btn-primary mt-5"
+                            className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
                           >
                             <Plus className="h-4 w-4" />
                             Add Password
                           </button>
                         </div>
                       ) : (
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           {filteredCredentials.map((entry) => {
                             const active = selectedId === entry.id;
                             return (
@@ -1034,25 +886,31 @@ export default function App() {
                                   setSelectedId(entry.id);
                                   setRevealDetailPw(false);
                                 }}
-                                className={`group flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 transition ${
+                                className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-3 transition ${
                                   active
-                                    ? "bg-accent-soft/70 ring-1 ring-accent-border"
-                                    : "hover:bg-hover/70"
+                                    ? "border border-blue-500/50 bg-blue-500/12"
+                                    : "hover:bg-[var(--bg-muted)]"
                                 }`}
                               >
-                                <ToneTile category={entry.category} />
-
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-2">
-                                    <span className="truncate text-sm font-semibold text-primary">
-                                      {entry.site_name}
-                                    </span>
-                                    <span className="hidden shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-secondary sm:inline-flex">
-                                      {entry.category}
-                                    </span>
+                                <div className="flex min-w-0 items-center gap-3">
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-sm font-bold text-blue-400">
+                                    {entry.site_name.charAt(0).toUpperCase()}
                                   </div>
-                                  <div className="truncate text-xs text-secondary">
-                                    {entry.username || entry.email || entry.url || "No username"}
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                      <span className="truncate text-sm font-semibold">
+                                        {entry.site_name}
+                                      </span>
+                                      <span className="km-muted-bg rounded px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                                        {entry.category}
+                                      </span>
+                                    </div>
+                                    <div className="truncate text-xs text-[var(--text-secondary)]">
+                                      {entry.username ||
+                                        entry.email ||
+                                        entry.url ||
+                                        "No username"}
+                                    </div>
                                   </div>
                                 </div>
 
@@ -1064,19 +922,23 @@ export default function App() {
                                     type="button"
                                     onClick={() => handleToggleFavorite(entry.id)}
                                     aria-label="Toggle favorite"
-                                    className="km-icon-btn"
+                                    className="cursor-pointer rounded-lg p-1.5 hover:bg-[var(--bg-elevated)]"
                                   >
                                     <Star
                                       className={`h-4 w-4 ${
-                                        entry.favorite ? "fill-warning text-warning" : "text-faint"
+                                        entry.favorite
+                                          ? "fill-amber-400 text-amber-400"
+                                          : "text-[var(--text-muted)]"
                                       }`}
                                     />
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => handleCopyField(entry.id, "password")}
+                                    onClick={() =>
+                                      handleCopyField(entry.id, "password")
+                                    }
                                     aria-label="Copy password"
-                                    className="km-icon-btn"
+                                    className="cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                                   >
                                     <Copy className="h-4 w-4" />
                                   </button>
@@ -1089,47 +951,24 @@ export default function App() {
                     </div>
 
                     {/* Password Details Panel */}
-                    <div className="km-card min-h-[320px] overflow-y-auto p-6 xl:col-span-5">
+                    <div className="km-surface overflow-y-auto rounded-2xl p-6 lg:col-span-5">
                       {!selectedEntry ? (
-                        <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
-                          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong">
-                            <ShieldCheck className="h-7 w-7" />
-                          </div>
-                          <p className="text-sm font-semibold text-primary">No entry selected</p>
-                          <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-secondary">
-                            Select an entry to view decrypted credential details.
-                          </p>
+                        <div className="flex h-full min-h-[260px] flex-col items-center justify-center text-center text-xs text-[var(--text-secondary)]">
+                          <ShieldCheck className="mb-2 h-8 w-8 text-blue-400/70" />
+                          Select an entry to view decrypted credential details.
                         </div>
                       ) : (
                         <div className="space-y-5">
                           <div className="flex items-start justify-between gap-3">
-                            <div className="flex min-w-0 items-start gap-3">
-                              <ToneTile category={selectedEntry.category} size="lg" />
-                              <div className="min-w-0">
-                                <span className="inline-flex rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold tracking-wide text-secondary uppercase">
-                                  {selectedEntry.category}
-                                </span>
-                                <h3 className="mt-2 truncate font-display text-xl font-bold tracking-tight text-primary">
-                                  {selectedEntry.site_name}
-                                </h3>
-                                <p className="mt-0.5 truncate text-xs text-secondary">
-                                  {selectedEntry.username || selectedEntry.email || selectedEntry.url || "Saved credential"}
-                                </p>
-                              </div>
+                            <div>
+                              <span className="km-muted-bg rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                                {selectedEntry.category}
+                              </span>
+                              <h3 className="mt-1.5 text-xl font-bold">
+                                {selectedEntry.site_name}
+                              </h3>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleToggleFavorite(selectedEntry.id)}
-                                aria-label="Toggle favorite"
-                                className="km-btn km-btn-secondary km-btn-icon"
-                              >
-                                <Star
-                                  className={`h-4 w-4 ${
-                                    selectedEntry.favorite ? "fill-warning text-warning" : ""
-                                  }`}
-                                />
-                              </button>
+                            <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1137,7 +976,7 @@ export default function App() {
                                   setModalOpen(true);
                                 }}
                                 aria-label="Edit credential"
-                                className="km-btn km-btn-secondary km-btn-icon"
+                                className="km-elevated cursor-pointer rounded-xl p-2 hover:border-blue-500/40"
                               >
                                 <Edit3 className="h-4 w-4" />
                               </button>
@@ -1145,28 +984,30 @@ export default function App() {
                                 type="button"
                                 onClick={() => setDeleteTarget(selectedEntry)}
                                 aria-label="Delete credential"
-                                className="km-btn km-btn-danger-ghost km-btn-icon"
+                                className="km-elevated cursor-pointer rounded-xl p-2 text-red-400 hover:border-red-500/40"
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
                             </div>
                           </div>
 
-                          <div className="space-y-2.5">
+                          <div className="space-y-3">
                             {selectedEntry.username && (
-                              <div className="flex items-center gap-3 rounded-xl border border-line bg-elevated/50 px-3.5 py-3">
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-faint">
-                                  <UserRound className="h-4 w-4" />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[11px] font-medium text-faint">Username</div>
-                                  <div className="truncate text-sm font-medium text-primary">{selectedEntry.username}</div>
+                              <div className="km-elevated flex items-center justify-between rounded-xl px-3.5 py-2.5">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] text-[var(--text-muted)]">
+                                    Username
+                                  </div>
+                                  <div className="truncate text-sm font-medium">
+                                    {selectedEntry.username}
+                                  </div>
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => handleCopyField(selectedEntry.id, "username")}
-                                  aria-label="Copy username"
-                                  className="km-icon-btn"
+                                  onClick={() =>
+                                    handleCopyField(selectedEntry.id, "username")
+                                  }
+                                  className="cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                                 >
                                   <Copy className="h-4 w-4" />
                                 </button>
@@ -1174,51 +1015,67 @@ export default function App() {
                             )}
 
                             {selectedEntry.email && (
-                              <div className="flex items-center gap-3 rounded-xl border border-line bg-elevated/50 px-3.5 py-3">
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-faint">
-                                  <Mail className="h-4 w-4" />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[11px] font-medium text-faint">Email</div>
-                                  <div className="truncate text-sm font-medium text-primary">{selectedEntry.email}</div>
+                              <div className="km-elevated flex items-center justify-between rounded-xl px-3.5 py-2.5">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] text-[var(--text-muted)]">
+                                    Email
+                                  </div>
+                                  <div className="truncate text-sm font-medium">
+                                    {selectedEntry.email}
+                                  </div>
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => handleCopyField(selectedEntry.id, "email")}
-                                  aria-label="Copy email"
-                                  className="km-icon-btn"
+                                  onClick={() =>
+                                    handleCopyField(selectedEntry.id, "email")
+                                  }
+                                  className="cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                                 >
                                   <Copy className="h-4 w-4" />
                                 </button>
                               </div>
                             )}
 
-                            <div className="flex items-center gap-3 rounded-xl border border-line bg-elevated/50 px-3.5 py-3">
-                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-faint">
-                                <KeyRound className="h-4 w-4" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[11px] font-medium text-faint">Password</div>
-                                <div className="truncate font-mono text-sm text-primary">
+                            <div className="km-elevated flex items-center justify-between rounded-xl px-3.5 py-2.5">
+                              <div className="min-w-0 flex-1 pr-2">
+                                <div className="text-[11px] text-[var(--text-muted)]">
+                                  Password
+                                </div>
+                                <div className="truncate font-mono text-sm">
                                   {revealDetailPw
                                     ? selectedEntry.password || "(empty)"
-                                    : "â€¢".repeat(Math.max(8, Math.min(20, selectedEntry.password.length)))}
+                                    : "•".repeat(
+                                        Math.max(
+                                          8,
+                                          Math.min(20, selectedEntry.password.length)
+                                        )
+                                      )}
                                 </div>
                               </div>
-                              <div className="flex shrink-0 items-center gap-0.5">
+                              <div className="flex shrink-0 items-center gap-1">
                                 <button
                                   type="button"
                                   onClick={() => setRevealDetailPw((v) => !v)}
-                                  aria-label={revealDetailPw ? "Hide password" : "Reveal password"}
-                                  className="km-icon-btn"
+                                  aria-label={
+                                    revealDetailPw
+                                      ? "Hide password"
+                                      : "Reveal password"
+                                  }
+                                  className="cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                                 >
-                                  {revealDetailPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                  {revealDetailPw ? (
+                                    <EyeOff className="h-4 w-4" />
+                                  ) : (
+                                    <Eye className="h-4 w-4" />
+                                  )}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleCopyField(selectedEntry.id, "password")}
+                                  onClick={() =>
+                                    handleCopyField(selectedEntry.id, "password")
+                                  }
                                   aria-label="Copy password"
-                                  className="km-icon-btn"
+                                  className="cursor-pointer rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                                 >
                                   <Copy className="h-4 w-4" />
                                 </button>
@@ -1226,19 +1083,20 @@ export default function App() {
                             </div>
 
                             {selectedEntry.url && (
-                              <div className="flex items-center gap-3 rounded-xl border border-line bg-elevated/50 px-3.5 py-3">
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-faint">
-                                  <Globe className="h-4 w-4" />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[11px] font-medium text-faint">Website URL</div>
-                                  <div className="truncate text-sm text-accent-strong">{selectedEntry.url}</div>
+                              <div className="km-elevated flex items-center justify-between rounded-xl px-3.5 py-2.5">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] text-[var(--text-muted)]">
+                                    Website URL
+                                  </div>
+                                  <div className="truncate text-sm text-blue-400">
+                                    {selectedEntry.url}
+                                  </div>
                                 </div>
                                 <button
                                   type="button"
                                   onClick={() => handleOpenUrl(selectedEntry.url)}
                                   aria-label="Open URL in default browser"
-                                  className="km-btn km-btn-secondary km-btn-sm"
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-blue-600/15 px-2.5 py-1.5 text-xs font-medium text-blue-400 hover:bg-blue-600/25"
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" />
                                   Open
@@ -1247,18 +1105,26 @@ export default function App() {
                             )}
 
                             {selectedEntry.notes && (
-                              <div className="rounded-xl border border-line bg-elevated/50 px-3.5 py-3">
-                                <div className="text-[11px] font-medium text-faint">Notes</div>
-                                <div className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-secondary">
+                              <div className="km-elevated rounded-xl px-3.5 py-2.5">
+                                <div className="text-[11px] text-[var(--text-muted)]">
+                                  Notes
+                                </div>
+                                <div className="mt-1 whitespace-pre-wrap text-xs leading-relaxed">
                                   {selectedEntry.notes}
                                 </div>
                               </div>
                             )}
                           </div>
 
-                          <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-4 text-[11px] text-faint">
-                            <span>Created: {formatDateTime(selectedEntry.created_at)}</span>
-                            <span>Updated: {formatDateTime(selectedEntry.updated_at)}</span>
+                          <div className="border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
+                            <div>
+                              Created:{" "}
+                              {new Date(selectedEntry.created_at).toLocaleString()}
+                            </div>
+                            <div>
+                              Updated:{" "}
+                              {new Date(selectedEntry.updated_at).toLocaleString()}
+                            </div>
                           </div>
                         </div>
                       )}
@@ -1268,51 +1134,50 @@ export default function App() {
               )}
 
               {activeNav === "generator" && (
-                <div className="km-page">
-                  <PasswordGeneratorView onCopied={(t) => setClipboardRemaining(t)} onToast={addToast} />
-                </div>
+                <PasswordGeneratorView
+                  onCopied={(t) => setClipboardRemaining(t)}
+                  onToast={addToast}
+                />
               )}
 
               {activeNav === "security" && (
-                <div className="km-page">
-                  <SecurityCenterView
-                    report={securityReport}
-                    loading={securityLoading}
-                    onRefresh={() => {
-                      void refreshSecurity();
-                    }}
-                    onOpenEntry={(entryId) => {
-                      setActiveNav("all");
-                      setSelectedId(entryId);
-                      setRevealDetailPw(false);
-                    }}
-                  />
-                </div>
+                <SecurityCenterView
+                  report={securityReport}
+                  loading={securityLoading}
+                  onRefresh={() => {
+                    setSecurityLoading(true);
+                    api
+                      .analyzeSecurity()
+                      .then(setSecurityReport)
+                      .catch((err) => addToast("error", formatError(err)))
+                      .finally(() => setSecurityLoading(false));
+                  }}
+                  onOpenEntry={(entryId) => {
+                    setActiveNav("all");
+                    setSelectedId(entryId);
+                    setRevealDetailPw(false);
+                  }}
+                />
               )}
 
               {activeNav === "backup" && (
-                <div className="km-page">
-                  <BackupRestoreView
-                    status={status}
-                    onRestored={(next) => {
-                      sessionEpochRef.current += 1;
-                      setStatus(next);
-                      void loadUnlockedData();
-                    }}
-                    onToast={addToast}
-                  />
-                </div>
+                <BackupRestoreView
+                  status={status}
+                  onRestored={(next) => {
+                    setStatus(next);
+                    loadUnlockedData();
+                  }}
+                  onToast={addToast}
+                />
               )}
 
               {activeNav === "settings" && (
-                <div className="km-page">
-                  <SettingsView
-                    status={status}
-                    preferences={preferences}
-                    onPreferencesUpdated={setPreferences}
-                    onToast={addToast}
-                  />
-                </div>
+                <SettingsView
+                  status={status}
+                  preferences={preferences}
+                  onPreferencesUpdated={setPreferences}
+                  onToast={addToast}
+                />
               )}
             </main>
           </div>
@@ -1323,15 +1188,13 @@ export default function App() {
       <CredentialModal
         open={modalOpen}
         editing={editingEntry}
-        onClose={() => {
-          setModalOpen(false);
-          setEditingEntry(null);
-        }}
+        onClose={() => setModalOpen(false)}
         onSaved={async (saved, isEdit) => {
-          const epoch = sessionEpochRef.current;
-          addToast("success", isEdit ? "Credential updated." : "Credential encrypted and saved.");
+          addToast(
+            "success",
+            isEdit ? "Credential updated." : "Credential encrypted and saved."
+          );
           await loadUnlockedData();
-          if (sessionEpochRef.current !== epoch) return;
           setSelectedId(saved.id);
           if (!isCredentialListView) {
             setActiveNav("all");
@@ -1343,43 +1206,30 @@ export default function App() {
       {/* Delete Confirmation Dialog */}
       {deleteTarget && (
         <div
-          className="km-backdrop"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="delete-dialog-title"
         >
-          <div className="km-dialog w-full max-w-md p-6">
-            <div className="flex items-start gap-4">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-danger-soft text-danger">
-                <Trash2 className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 id="delete-dialog-title" className="font-display text-base font-semibold text-primary">
-                  Delete Credential?
-                </h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-secondary">
-                  Permanently remove <strong className="font-semibold text-primary">{deleteTarget.site_name}</strong> from
-                  your encrypted vault? This action cannot be undone.
-                </p>
-              </div>
-            </div>
-            <div className="mt-6 flex justify-end gap-2.5">
+          <div className="km-surface w-full max-w-sm rounded-2xl p-6 shadow-2xl">
+            <h3 className="text-base font-semibold">Delete Credential?</h3>
+            <p className="mt-2 text-xs text-[var(--text-secondary)]">
+              Permanently remove <strong>{deleteTarget.site_name}</strong> from
+              your encrypted vault? This action cannot be undone.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
-                autoFocus
-                className="km-btn km-btn-secondary"
+                className="km-elevated cursor-pointer rounded-xl px-4 py-2 text-xs font-medium"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={deleting}
                 onClick={handleDeleteConfirm}
-                className="km-btn km-btn-danger"
+                className="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-500"
               >
-                {deleting ? "Deleting..." : "Delete Entry"}
+                Delete Entry
               </button>
             </div>
           </div>
@@ -1391,41 +1241,19 @@ export default function App() {
         {toasts.map((t) => (
           <div
             key={t.id}
-            role={t.type === "error" ? "alert" : "status"}
-            className={`km-toast ${
+            className={`pointer-events-auto flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-lg backdrop-blur-md ${
               t.type === "error"
-                ? "border-danger-border"
+                ? "border-red-500/40 bg-red-950/90 text-red-200"
                 : t.type === "success"
-                  ? "border-accent-border"
-                  : "border-info-border"
+                  ? "border-emerald-500/40 bg-emerald-950/90 text-emerald-200"
+                  : "border-blue-500/40 bg-slate-900/95 text-blue-200"
             }`}
           >
-            <span
-              className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-                t.type === "error"
-                  ? "bg-danger-soft text-danger"
-                  : t.type === "success"
-                    ? "bg-accent-soft text-accent-strong"
-                    : "bg-info-soft text-info"
-              }`}
-            >
-              {t.type === "error" ? (
-                <ShieldAlert className="h-3 w-3" />
-              ) : t.type === "success" ? (
-                <CheckCircle2 className="h-3 w-3" />
-              ) : (
-                <Lock className="h-3 w-3" />
-              )}
-            </span>
-            <span className="min-w-0 flex-1">{t.text}</span>
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{t.text}</span>
           </div>
         ))}
       </div>
     </>
   );
 }
-
-
-
-
-

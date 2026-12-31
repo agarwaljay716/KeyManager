@@ -11,7 +11,7 @@ pub fn start_windows_session_listener(app_handle: tauri::AppHandle) {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
-        TranslateMessage, MSG, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW,
+        TranslateMessage, HWND_MESSAGE, MSG, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW,
         WTS_SESSION_LOCK,
     };
 
@@ -32,31 +32,20 @@ pub fn start_windows_session_listener(app_handle: tauri::AppHandle) {
 
         if let Some(reason) = lock_reason {
             if let Some(handle) = APP_HANDLE_PTR.get() {
-                let mut locked_now = false;
-                let mut lock_this_reason = false;
                 if let Some(state) = handle.try_state::<crate::AppState>() {
                     if let Ok(mut guard) = state.vault.lock() {
                         let prefs = guard.preferences();
-                        lock_this_reason = match reason {
+                        let should_lock = match reason {
                             "system_lock" => prefs.lock_on_system_lock,
                             "suspend" => prefs.lock_on_suspend,
                             _ => false,
                         };
-                        if lock_this_reason && guard.is_unlocked() {
+                        if should_lock && guard.is_unlocked() {
                             guard.lock();
-                            locked_now = true;
+                            let _ = handle.emit("vault-locked", reason);
                         }
                     }
                 }
-
-                // Clear any app-managed clipboard secret (only when it still matches
-                // the exact value KeyManager copied) on session lock and suspend.
-                crate::clear_clipboard_if_guarded(handle, None);
-
-                if locked_now {
-                    let _ = handle.emit("vault-locked", reason);
-                }
-                let _ = lock_this_reason;
             }
         }
         DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -81,9 +70,6 @@ pub fn start_windows_session_listener(app_handle: tauri::AppHandle) {
 
         RegisterClassW(&wc);
 
-        // A hidden top-level window (rather than a message-only window) is required
-        // to receive WM_POWERBROADCAST suspend notifications in addition to
-        // WM_WTSSESSION_CHANGE session-lock notifications.
         let hwnd = CreateWindowExW(
             0,
             class_name.as_ptr(),
@@ -93,14 +79,13 @@ pub fn start_windows_session_listener(app_handle: tauri::AppHandle) {
             0,
             0,
             0,
-            std::ptr::null_mut(),
+            HWND_MESSAGE,
             null_mut::<c_void>(),
             hinstance,
             null(),
         );
 
         if !hwnd.is_null() {
-            // Best-effort registration; power broadcasts still work if this fails.
             let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
             let mut msg: MSG = std::mem::zeroed();
             while GetMessageW(&mut msg, null_mut::<c_void>(), 0, 0) > 0 {
